@@ -1,0 +1,35 @@
+spring:
+  config:
+    activate:
+      on-profile: test
+
+  datasource:
+    # Defaults for test profile when not overridden by Testcontainers @DynamicPropertySource or @ServiceConnection
+    url: jdbc:oracle:thin:@//localhost:1521/FREEPDB1
+    username: ticket_user
+    password: ticket_pass
+    driver-class-name: oracle.jdbc.OracleDriver
+    hikari:
+      pool-name: TicketBookingTestHikariPool
+      maximum-pool-size: 5
+      minimum-idle: 2
+      idle-timeout: 60000
+      max-lifetime: 300000
+      connection-timeout: 10000
+      leak-detection-threshold: 2000
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: false
+        dialect: org.hibernate.dialect.OracleDialect
+
+logging:
+  level:
+    com.ticketbooking: DEBUG
+    org.testcontainers: INFO
+    org.flywaydb: INFO
+

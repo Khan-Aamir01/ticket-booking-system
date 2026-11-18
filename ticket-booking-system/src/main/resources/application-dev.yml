@@ -1,0 +1,35 @@
+spring:
+  config:
+    activate:
+      on-profile: dev
+
+  datasource:
+    url: jdbc:oracle:thin:@//localhost:1521/FREEPDB1
+    username: ticket_user
+    password: ticket_pass
+    driver-class-name: oracle.jdbc.OracleDriver
+    hikari:
+      pool-name: TicketBookingDevHikariPool
+      maximum-pool-size: 10
+      minimum-idle: 5
+      idle-timeout: 300000          # 5 minutes before idle connection is released
+      max-lifetime: 1800000          # 30 minutes lifetime before refreshing connection
+      connection-timeout: 20000      # 20 seconds wait before timing out on connection request
+      leak-detection-threshold: 2000 # 2 seconds warning if a connection is not closed back to pool
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: true
+    properties:
+      hibernate:
+        format_sql: true
+        dialect: org.hibernate.dialect.OracleDialect
+
+logging:
+  level:
+    com.ticketbooking: DEBUG
+    org.hibernate.SQL: DEBUG
+    org.hibernate.type.descriptor.sql.BasicBinder: TRACE
+    org.flywaydb: INFO
+
