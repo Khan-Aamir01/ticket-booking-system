@@ -127,6 +127,38 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * Handles authentication failures caused by invalid credentials during login.
+     * Maps to HTTP 401 UNAUTHORIZED.
+     */
+    @ExceptionHandler(org.springframework.security.authentication.BadCredentialsException.class)
+    public ResponseEntity<ApiError> handleBadCredentials(org.springframework.security.authentication.BadCredentialsException ex, HttpServletRequest request) {
+        log.warn("Authentication failed for URI {}: {}", request.getRequestURI(), ex.getMessage());
+        ApiError apiError = ApiError.of(
+                HttpStatus.UNAUTHORIZED.value(),
+                "INVALID_CREDENTIALS",
+                "Invalid email or password",
+                request.getRequestURI()
+        );
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(apiError);
+    }
+
+    /**
+     * Handles authorization failures triggered by method-level security (@PreAuthorize).
+     * Maps to HTTP 403 FORBIDDEN.
+     */
+    @ExceptionHandler(org.springframework.security.access.AccessDeniedException.class)
+    public ResponseEntity<ApiError> handleAccessDenied(org.springframework.security.access.AccessDeniedException ex, HttpServletRequest request) {
+        log.warn("Access denied on URI {}: {}", request.getRequestURI(), ex.getMessage());
+        ApiError apiError = ApiError.of(
+                HttpStatus.FORBIDDEN.value(),
+                "ACCESS_DENIED",
+                "Access Denied: You do not have permission to perform this action",
+                request.getRequestURI()
+        );
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(apiError);
+    }
+
+    /**
      * Fallback handler for all unexpected or uncaught system exceptions.
      * Maps to HTTP 500 INTERNAL_SERVER_ERROR.
      * Logs the full exception stack trace while sanitizing the response returned to the client.
