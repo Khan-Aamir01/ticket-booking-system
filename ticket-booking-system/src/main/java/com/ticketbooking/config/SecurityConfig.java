@@ -46,6 +46,10 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/api/auth/**").permitAll()
                 .requestMatchers("/actuator/**").permitAll()
+                .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/movies", "/api/movies/**").permitAll()
+                .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/theatres", "/api/theatres/**").permitAll()
+                .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/screens/**").permitAll()
+                .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/shows", "/api/shows/**").permitAll()
                 .anyRequest().authenticated()
             )
             .authenticationProvider(authenticationProvider())

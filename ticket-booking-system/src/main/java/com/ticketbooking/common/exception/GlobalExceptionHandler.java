@@ -149,13 +149,32 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(org.springframework.security.access.AccessDeniedException.class)
     public ResponseEntity<ApiError> handleAccessDenied(org.springframework.security.access.AccessDeniedException ex, HttpServletRequest request) {
         log.warn("Access denied on URI {}: {}", request.getRequestURI(), ex.getMessage());
+        String message = (ex.getMessage() != null && !ex.getMessage().isBlank() && !ex.getMessage().equals("Access Denied"))
+                ? ex.getMessage()
+                : "Access Denied: You do not have permission to perform this action";
         ApiError apiError = ApiError.of(
                 HttpStatus.FORBIDDEN.value(),
                 "ACCESS_DENIED",
-                "Access Denied: You do not have permission to perform this action",
+                message,
                 request.getRequestURI()
         );
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(apiError);
+    }
+
+    /**
+     * Handles invalid business arguments, such as unwhitelisted sort fields or invalid query parameters.
+     * Maps to HTTP 400 BAD_REQUEST.
+     */
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<ApiError> handleIllegalArgumentException(IllegalArgumentException ex, HttpServletRequest request) {
+        log.warn("Illegal argument on URI {}: {}", request.getRequestURI(), ex.getMessage());
+        ApiError apiError = ApiError.of(
+                HttpStatus.BAD_REQUEST.value(),
+                "INVALID_ARGUMENT",
+                ex.getMessage(),
+                request.getRequestURI()
+        );
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(apiError);
     }
 
     /**
