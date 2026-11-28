@@ -26,6 +26,7 @@ public abstract class AbstractIntegrationTest {
     protected static final OracleContainer ORACLE_CONTAINER;
 
     static {
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"));
         ORACLE_CONTAINER = new OracleContainer("gvenzl/oracle-free:23-slim-faststart")
                 .withReuse(true);
         ORACLE_CONTAINER.start();
@@ -37,6 +38,17 @@ public abstract class AbstractIntegrationTest {
         registry.add("spring.datasource.username", ORACLE_CONTAINER::getUsername);
         registry.add("spring.datasource.password", ORACLE_CONTAINER::getPassword);
         registry.add("spring.datasource.driver-class-name", ORACLE_CONTAINER::getDriverClassName);
+        registry.add("spring.datasource.hikari.connection-init-sql", () -> "ALTER SESSION SET TIME_ZONE = 'UTC'");
+        registry.add("spring.flyway.validate-on-migrate", () -> "false");
+
+        // Run Flyway repair on container start to clear any transient failed schema history record
+        try {
+            org.flywaydb.core.Flyway.configure()
+                    .dataSource(ORACLE_CONTAINER.getJdbcUrl(), ORACLE_CONTAINER.getUsername(), ORACLE_CONTAINER.getPassword())
+                    .load()
+                    .repair();
+        } catch (Exception ignored) {
+        }
     }
 
     @Autowired

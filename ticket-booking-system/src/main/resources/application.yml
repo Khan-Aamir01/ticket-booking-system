@@ -4,6 +4,10 @@ spring:
   profiles:
     active: dev
 
+  datasource:
+    hikari:
+      connection-init-sql: ALTER SESSION SET TIME_ZONE = 'UTC'
+
   jpa:
     open-in-view: false
     properties:
@@ -48,4 +52,12 @@ jwt:
 app:
   show-seat:
     batch-size: 100
+
+reservation:
+  hold-duration: 5m
+  strategy: CONDITIONAL_UPDATE
+  expiry:
+    fixed-delay-ms: 10000
+    batch-size: 200
+    enabled: true
 

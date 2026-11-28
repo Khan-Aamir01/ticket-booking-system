@@ -1,0 +1,330 @@
+{
+  "info": {
+    "name": "Ticket Booking System API",
+    "description": "Postman collection covering Auth, Movies, Theatres, Screens, Seats, Shows, and Show Seats APIs.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080",
+      "type": "string"
+    },
+    {
+      "key": "adminToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "movieId",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "theatreId",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "screenId",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "showId",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "customerToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "reservationId",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "reservationToken",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Auth",
+      "item": [
+        {
+          "name": "Register Admin",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"admin@cinema.com\",\n  \"password\": \"Admin@1234\",\n  \"fullName\": \"Super Admin\",\n  \"phoneNumber\": \"+919876543210\",\n  \"role\": \"ADMIN\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "auth", "register"]
+            }
+          }
+        },
+        {
+          "name": "Login Admin",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var jsonData = pm.response.json();",
+                  "if (jsonData.data && jsonData.data.token) {",
+                  "    pm.collectionVariables.set('adminToken', jsonData.data.token);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"admin@cinema.com\",\n  \"password\": \"Admin@1234\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "auth", "login"]
+            }
+          }
+        },
+        {
+          "name": "Get Current User (Me)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/users/me",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "users", "me"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Movies",
+      "item": [
+        {
+          "name": "Create Movie (Admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Interstellar\",\n  \"description\": \"A team of explorers travel through a wormhole in space.\",\n  \"genres\": [\"SCI_FI\", \"ADVENTURE\", \"DRAMA\"],\n  \"language\": \"English\",\n  \"durationMinutes\": 169,\n  \"releaseDate\": \"2026-12-01\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/movies",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "movies"]
+            }
+          }
+        },
+        {
+          "name": "Get Movies (Public - Search & Filter)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/movies?page=0&size=10&sortBy=title&direction=ASC",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "movies"],
+              "query": [
+                { "key": "page", "value": "0" },
+                { "key": "size", "value": "10" },
+                { "key": "sortBy", "value": "title" },
+                { "key": "direction", "value": "ASC" }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Theatres & Screens",
+      "item": [
+        {
+          "name": "Create Theatre (Admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"PVR Forum Mall\",\n  \"city\": \"Bengaluru\",\n  \"address\": \"Koramangala, Hosur Road\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/theatres",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "theatres"]
+            }
+          }
+        },
+        {
+          "name": "Create Screen (Admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Audi 1 (IMAX)\",\n  \"totalSeats\": 100,\n  \"screenType\": \"IMAX\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/theatres/1/screens",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "theatres", "1", "screens"]
+            }
+          }
+        },
+        {
+          "name": "Bulk Create Seats Layout (Admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rowLayouts\": [\n    {\n      \"row\": \"A\",\n      \"seatsPerRow\": 10,\n      \"category\": \"REGULAR\"\n    },\n    {\n      \"row\": \"B\",\n      \"seatsPerRow\": 10,\n      \"category\": \"REGULAR\"\n    },\n    {\n      \"row\": \"C\",\n      \"seatsPerRow\": 8,\n      \"category\": \"PREMIUM\"\n    },\n    {\n      \"row\": \"D\",\n      \"seatsPerRow\": 6,\n      \"category\": \"RECLINER\"\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/screens/1/seats",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "screens", "1", "seats"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Shows & Seats",
+      "item": [
+        {
+          "name": "Schedule Show (Admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"movieId\": 1,\n  \"screenId\": 1,\n  \"startTime\": \"2026-12-05T18:00:00Z\",\n  \"turnaroundBufferMinutes\": 20,\n  \"basePrice\": 250.00,\n  \"categoryPricing\": {\n    \"REGULAR\": 250.00,\n    \"PREMIUM\": 350.00,\n    \"RECLINER\": 500.00\n  },\n  \"timeZone\": \"Asia/Kolkata\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/shows",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "shows"]
+            }
+          }
+        },
+        {
+          "name": "Get Shows (Public)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/shows?timeZone=Asia/Kolkata",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "shows"],
+              "query": [
+                { "key": "timeZone", "value": "Asia/Kolkata" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Show Seats Layout (Public - Single Query)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/shows/1/seats",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "shows", "1", "seats"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Reservations",
+      "item": [
+        {
+          "name": "Create Reservation (Hold Seats - Customer)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{customerToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"showId\": 1,\n  \"showSeatIds\": [1, 2],\n  \"idempotencyKey\": \"{{$guid}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/reservations",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "reservations"]
+            }
+          }
+        },
+        {
+          "name": "Get Reservation by ID (Customer / Admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{customerToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/reservations/{{reservationId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "reservations", "{{reservationId}}"]
+            }
+          }
+        },
+        {
+          "name": "Get Reservation by Token (Public / Guest)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/reservations/token/{{reservationToken}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "reservations", "token", "{{reservationToken}}"]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 package com.ticketbooking.show.entity;
 
 import com.ticketbooking.common.audit.BaseEntity;
+import com.ticketbooking.common.state.StateTransitionEnforcer;
 import com.ticketbooking.seat.entity.Seat;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -65,6 +66,9 @@ public class ShowSeat extends BaseEntity {
     @Builder.Default
     private ShowSeatStatus status = ShowSeatStatus.AVAILABLE;
 
+    @Column(name = "reservation_id")
+    private Long reservationId;
+
     @Column(name = "hold_expires_at")
     private Instant holdExpiresAt;
 
@@ -72,6 +76,66 @@ public class ShowSeat extends BaseEntity {
     @Column(name = "version", nullable = false)
     @Builder.Default
     private Long version = 0L;
+
+    // =========================================================================
+    // Domain Lifecycle & Transition Methods
+    // =========================================================================
+
+    /**
+     * Mutates the seat inventory status with centralized state machine validation.
+     * Enforced in one place via {@link StateTransitionEnforcer}.
+     */
+    public void transitionTo(ShowSeatStatus targetStatus) {
+        StateTransitionEnforcer.validateShowSeatTransition(this.status, targetStatus, this.id);
+        this.status = targetStatus;
+    }
+
+    /**
+     * Places a temporary checkout hold on this seat linked to a reservation.
+     */
+    public void hold(Long reservationId, Instant holdExpiresAt) {
+        transitionTo(ShowSeatStatus.HELD);
+        this.reservationId = reservationId;
+        this.holdExpiresAt = holdExpiresAt;
+    }
+
+    /**
+     * Releases this seat from an active or expired hold back to available inventory.
+     */
+    public void release() {
+        transitionTo(ShowSeatStatus.AVAILABLE);
+        this.reservationId = null;
+        this.holdExpiresAt = null;
+    }
+
+    /**
+     * Permanently marks this seat as booked upon successful payment confirmation.
+     */
+    public void book() {
+        transitionTo(ShowSeatStatus.BOOKED);
+        this.holdExpiresAt = null;
+    }
+
+    /**
+     * Evaluates whether an active hold has passed its TTL expiration timestamp.
+     */
+    public boolean isHoldExpired(Instant now) {
+        if (this.status != ShowSeatStatus.HELD && this.status != ShowSeatStatus.LOCKED) {
+            return false;
+        }
+        Instant reference = (now != null) ? now : Instant.now();
+        return this.holdExpiresAt != null && this.holdExpiresAt.isBefore(reference);
+    }
+
+    /**
+     * Resolves the effective status, treating expired holds dynamically as AVAILABLE.
+     */
+    public ShowSeatStatus getEffectiveStatus(Instant now) {
+        if (isHoldExpired(now)) {
+            return ShowSeatStatus.AVAILABLE;
+        }
+        return this.status;
+    }
 
     @Override
     public boolean equals(Object o) {

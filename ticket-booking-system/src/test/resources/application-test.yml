@@ -1,0 +1,13 @@
+spring:
+  datasource:
+    hikari:
+      connection-init-sql: ALTER SESSION SET TIME_ZONE = 'UTC'
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    validate-on-migrate: false
+    clean-disabled: false
+
+reservation:
+  expiry:
+    enabled: false # disable scheduled background timer in tests

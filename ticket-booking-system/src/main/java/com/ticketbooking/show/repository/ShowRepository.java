@@ -87,4 +87,16 @@ public interface ShowRepository extends JpaRepository<Show, Long> {
             @Param("movieId") Long movieId,
             @Param("fromTime") Instant fromTime
     );
+
+    /**
+     * Atomically decrements available seats on a show directly in database
+     * avoiding optimistic lock conflicts on concurrent seat holds.
+     */
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("""
+        UPDATE Show s
+        SET s.availableSeats = CASE WHEN s.availableSeats >= :count THEN s.availableSeats - :count ELSE 0 END
+        WHERE s.id = :showId
+    """)
+    int decrementAvailableSeats(@Param("showId") Long showId, @Param("count") int count);
 }

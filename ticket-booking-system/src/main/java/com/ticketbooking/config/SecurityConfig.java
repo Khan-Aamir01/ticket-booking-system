@@ -50,6 +50,7 @@ public class SecurityConfig {
                 .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/theatres", "/api/theatres/**").permitAll()
                 .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/screens/**").permitAll()
                 .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/shows", "/api/shows/**").permitAll()
+                .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/reservations/token/**").permitAll()
                 .anyRequest().authenticated()
             )
             .authenticationProvider(authenticationProvider())
