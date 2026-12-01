@@ -1,16 +1,31 @@
 package com.ticketbooking.reservation.concurrency;
 
 import com.ticketbooking.AbstractIntegrationTest;
+import com.ticketbooking.booking.dto.CreateBookingRequest;
+import com.ticketbooking.booking.entity.BookingStatus;
+import com.ticketbooking.booking.repository.BookingRepository;
+import com.ticketbooking.booking.service.BookingService;
 import com.ticketbooking.common.exception.InvalidStateException;
 import com.ticketbooking.common.exception.SeatUnavailableException;
 import com.ticketbooking.movie.entity.Movie;
 import com.ticketbooking.movie.repository.MovieRepository;
+import com.ticketbooking.payment.dto.InitiatePaymentRequest;
+import com.ticketbooking.payment.dto.PaymentCallbackRequest;
+import com.ticketbooking.payment.dto.PaymentCallbackRequest.CallbackStatus;
+import com.ticketbooking.payment.entity.PaymentMethod;
+import com.ticketbooking.payment.entity.PaymentRefundStatus;
+import com.ticketbooking.payment.entity.PaymentStatus;
+import com.ticketbooking.payment.gateway.MockPaymentGateway;
+import com.ticketbooking.payment.repository.PaymentRefundRepository;
+import com.ticketbooking.payment.repository.PaymentRepository;
+import com.ticketbooking.payment.service.PaymentService;
 import com.ticketbooking.reservation.dto.CreateReservationRequest;
 import com.ticketbooking.reservation.dto.ReservationResponse;
 import com.ticketbooking.reservation.entity.Reservation;
 import com.ticketbooking.reservation.entity.ReservationStatus;
 import com.ticketbooking.reservation.repository.ReservationRepository;
 import com.ticketbooking.reservation.repository.ReservationSeatRepository;
+import com.ticketbooking.reservation.service.ExpiryService;
 import com.ticketbooking.reservation.service.SeatReservationStrategy;
 import com.ticketbooking.reservation.service.impl.ConditionalUpdateSeatReservationStrategy;
 import com.ticketbooking.reservation.service.impl.JvmLockSeatReservationStrategy;
@@ -38,6 +53,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -110,6 +126,27 @@ class SeatReservationConcurrencyIntegrationTest extends AbstractIntegrationTest 
 
     @Autowired
     private PlatformTransactionManager transactionManager;
+
+    @Autowired
+    private BookingService bookingService;
+
+    @Autowired
+    private BookingRepository bookingRepository;
+
+    @Autowired
+    private PaymentService paymentService;
+
+    @Autowired
+    private PaymentRepository paymentRepository;
+
+    @Autowired
+    private PaymentRefundRepository paymentRefundRepository;
+
+    @Autowired
+    private ExpiryService expiryService;
+
+    @Autowired
+    private MockPaymentGateway mockPaymentGateway;
 
     // =========================================================================
     // SCENARIO 1: One Seat, 100 Distinct Customers
@@ -480,82 +517,134 @@ class SeatReservationConcurrencyIntegrationTest extends AbstractIntegrationTest 
     }
 
     // =========================================================================
-    // SCENARIO 5: Payment vs Expiry Race
-    // Verify atomic state transition guarantees only one winner (finish after Phase 4).
+    // SCENARIO 5: Payment vs Expiry Race (Task 21 Full End-to-End Race)
+    // Verify atomic conditional updates guarantee only one winner & seats never confirmed twice.
     // =========================================================================
 
     @Test
-    @DisplayName("Scenario 5: Race between Payment Confirmation and Expiry Cleaner on same reservation -> exactly one succeeds")
+    @DisplayName("Scenario 5: Payment Callback vs Expiry Worker racing simultaneously (10 trials) -> never both win, seats never confirmed twice")
     void scenario5_paymentVsExpiryRace() throws Exception {
-        TestData data = createTestData(2, 1);
-        ShowSeat seat1 = data.showSeats().get(0);
-        ShowSeat seat2 = data.showSeats().get(1);
+        int trials = 10;
+        int totalPaymentWins = 0;
+        int totalExpiryWins = 0;
 
-        // Place a reservation
-        ReservationResponse res = conditionalUpdateStrategy.reserveSeats(
-                new CreateReservationRequest(data.show().getId(), List.of(seat1.getId(), seat2.getId()), UUID.randomUUID().toString()),
-                data.users().get(0).getId()
-        );
+        for (int trial = 0; trial < trials; trial++) {
+            final int trialNum = trial;
+            mockPaymentGateway.reset();
+            mockPaymentGateway.configure(MockPaymentGateway.SimulationMode.PENDING, 0, false, null);
 
-        ExecutorService executor = Executors.newFixedThreadPool(2);
-        CountDownLatch startGate = new CountDownLatch(1);
-        CountDownLatch doneGate = new CountDownLatch(2);
+            TestData data = createTestData(2, 1);
+            User customer = data.users().get(0);
+            var auth = new UsernamePasswordAuthenticationToken(customer.getEmail(), null, List.of());
 
-        AtomicInteger confirmedCount = new AtomicInteger();
-        AtomicInteger expiredCount = new AtomicInteger();
+            ShowSeat seat1 = data.showSeats().get(0);
+            ShowSeat seat2 = data.showSeats().get(1);
 
-        // Worker A: Attempts Payment Confirmation (HELD -> CONFIRMED)
-        executor.submit(() -> {
-            try {
-                startGate.await();
-                TransactionTemplate tt = new TransactionTemplate(transactionManager);
-                tt.execute(status -> {
-                    Reservation reservation = reservationRepository.findById(res.id()).orElseThrow();
-                    reservation.transitionTo(ReservationStatus.CONFIRMED);
-                    reservationRepository.saveAndFlush(reservation);
+            // 1. Hold seats
+            ReservationResponse res = conditionalUpdateStrategy.reserveSeats(
+                    new CreateReservationRequest(data.show().getId(), List.of(seat1.getId(), seat2.getId()), UUID.randomUUID().toString()),
+                    customer.getId()
+            );
+
+            // 2. Create Booking (PENDING_PAYMENT) and initiate PENDING Payment
+            var bookingResp = bookingService.createBooking(
+                    new CreateBookingRequest(res.id(), UUID.randomUUID().toString()), auth);
+            var paymentResp = paymentService.initiatePayment(
+                    new InitiatePaymentRequest(bookingResp.id(), PaymentMethod.UPI, UUID.randomUUID().toString(), "INR"), auth);
+
+            ExecutorService executor = Executors.newFixedThreadPool(2);
+            CountDownLatch readyGate = new CountDownLatch(2);
+            CountDownLatch startGate = new CountDownLatch(1);
+            CountDownLatch doneGate = new CountDownLatch(2);
+
+            AtomicInteger confirmedCount = new AtomicInteger();
+            AtomicInteger expiredCount = new AtomicInteger();
+
+            Instant expiryClock = res.expiresAt().plusSeconds(5);
+
+            // Worker A: Payment Callback attempts settlement (Payment->SUCCESS, Reservation->CONFIRMED, Seats->BOOKED, Booking->CONFIRMED)
+            executor.submit(() -> {
+                try {
+                    readyGate.countDown();
+                    startGate.await();
+                    paymentService.processCallback(
+                            paymentResp.id(),
+                            new PaymentCallbackRequest(CallbackStatus.SUCCESS, paymentResp.transactionReference(),
+                                    "MOCK-RACE-" + UUID.randomUUID().toString().substring(0, 8), null, "{}"),
+                            "CONCURRENT_WEBHOOK"
+                    );
                     confirmedCount.incrementAndGet();
-                    return null;
-                });
-            } catch (InvalidStateException | PessimisticLockingFailureException e) {
-                log.info("Payment confirmation lost race: {}", e.getMessage());
-            } catch (Exception ignored) {
-            } finally {
-                doneGate.countDown();
+                } catch (InvalidStateException e) {
+                    log.info("Trial {}: Payment callback lost race and compensated cleanly: {}", trialNum, e.getMessage());
+                } catch (Exception e) {
+                    log.error("Trial {}: Unexpected payment worker error", trialNum, e);
+                } finally {
+                    doneGate.countDown();
+                }
+            });
+
+            // Worker B: Expiry Worker attempts expiration (Reservation->EXPIRED, Seats->AVAILABLE, Booking->EXPIRED)
+            executor.submit(() -> {
+                try {
+                    readyGate.countDown();
+                    startGate.await();
+                    TransactionTemplate tt = new TransactionTemplate(transactionManager);
+                    boolean won = Boolean.TRUE.equals(tt.execute(status ->
+                            expiryService.expireSingleReservation(res.id(), expiryClock)
+                    ));
+                    if (won) {
+                        expiredCount.incrementAndGet();
+                    }
+                } catch (Exception e) {
+                    log.info("Trial {}: Expiry worker lost or rolled back: {}", trialNum, e.getMessage());
+                } finally {
+                    doneGate.countDown();
+                }
+            });
+
+            readyGate.await(5, TimeUnit.SECONDS);
+            startGate.countDown();
+            doneGate.await(15, TimeUnit.SECONDS);
+            executor.shutdown();
+
+            // Invariant 1: Exactly one worker wins the lock race (never both!)
+            assertThat(confirmedCount.get() + expiredCount.get())
+                    .as("Trial %d: Payment callback and Expiry worker must never both win", trial)
+                    .isEqualTo(1);
+
+            Reservation finalRes = reservationRepository.findById(res.id()).orElseThrow();
+            var finalBooking = bookingRepository.findById(bookingResp.id()).orElseThrow();
+            var finalPayment = paymentRepository.findById(paymentResp.id()).orElseThrow();
+
+            // Invariant 2: Seats are never confirmed more than once
+            Integer confirmEvents = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM booking_events WHERE booking_id = ? AND event_type = 'BOOKING_CONFIRMED'",
+                    Integer.class, bookingResp.id());
+            assertThat(confirmEvents).isLessThanOrEqualTo(1);
+
+            if (confirmedCount.get() == 1) {
+                totalPaymentWins++;
+                assertThat(finalRes.getStatus()).isEqualTo(ReservationStatus.CONFIRMED);
+                assertThat(finalBooking.getStatus()).isEqualTo(BookingStatus.CONFIRMED);
+                assertThat(finalPayment.getStatus()).isEqualTo(PaymentStatus.SUCCESS);
+                assertThat(showSeatRepository.findById(seat1.getId()).orElseThrow().getStatus()).isEqualTo(ShowSeatStatus.BOOKED);
+                assertThat(showSeatRepository.findById(seat2.getId()).orElseThrow().getStatus()).isEqualTo(ShowSeatStatus.BOOKED);
+                assertThat(confirmEvents).isEqualTo(1);
+            } else {
+                totalExpiryWins++;
+                assertThat(finalRes.getStatus()).isEqualTo(ReservationStatus.EXPIRED);
+                assertThat(finalBooking.getStatus()).isEqualTo(BookingStatus.EXPIRED);
+                assertThat(finalPayment.getStatus()).isEqualTo(PaymentStatus.REFUNDED);
+                assertThat(paymentRefundRepository.existsByPaymentIdAndStatus(finalPayment.getId(), PaymentRefundStatus.COMPLETED)).isTrue();
+                assertThat(showSeatRepository.findById(seat1.getId()).orElseThrow().getStatus()).isEqualTo(ShowSeatStatus.AVAILABLE);
+                assertThat(showSeatRepository.findById(seat2.getId()).orElseThrow().getStatus()).isEqualTo(ShowSeatStatus.AVAILABLE);
+                assertThat(confirmEvents).isEqualTo(0);
             }
-        });
+        }
 
-        // Worker B: Attempts Expiry (HELD -> EXPIRED)
-        executor.submit(() -> {
-            try {
-                startGate.await();
-                TransactionTemplate tt = new TransactionTemplate(transactionManager);
-                tt.execute(status -> {
-                    Reservation reservation = reservationRepository.findById(res.id()).orElseThrow();
-                    reservation.transitionTo(ReservationStatus.EXPIRED);
-                    reservationRepository.saveAndFlush(reservation);
-                    expiredCount.incrementAndGet();
-                    return null;
-                });
-            } catch (InvalidStateException | PessimisticLockingFailureException e) {
-                log.info("Expiry cleaner lost race: {}", e.getMessage());
-            } catch (Exception ignored) {
-            } finally {
-                doneGate.countDown();
-            }
-        });
-
-        startGate.countDown();
-        doneGate.await(10, TimeUnit.SECONDS);
-        executor.shutdown();
-
-        // Invariant: Exactly one state transition wins. They can never both win!
-        assertThat(confirmedCount.get() + expiredCount.get())
-                .as("State machine and conditional checks guarantee exactly one final status winner (CONFIRMED or EXPIRED)")
-                .isEqualTo(1);
-
-        Reservation finalRes = reservationRepository.findById(res.id()).orElseThrow();
-        assertThat(finalRes.getStatus())
-                .isIn(ReservationStatus.CONFIRMED, ReservationStatus.EXPIRED);
+        mockPaymentGateway.reset();
+        log.info("Scenario 5 finished {} race trials cleanly: paymentWins={}, expiryWins={}, doubleConfirmations=0",
+                trials, totalPaymentWins, totalExpiryWins);
     }
 
     // =========================================================================

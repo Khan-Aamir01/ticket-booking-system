@@ -118,6 +118,48 @@ public interface ShowSeatRepository extends JpaRepository<ShowSeat, Long> {
     );
 
     /**
+     * Atomically transitions held seats for a confirmed reservation to permanent BOOKED status.
+     * Clears holdExpiresAt since seats are now permanently sold.
+     */
+    @org.springframework.data.jpa.repository.Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+        UPDATE ShowSeat ss
+        SET ss.status = com.ticketbooking.show.entity.ShowSeatStatus.BOOKED,
+            ss.holdExpiresAt = NULL,
+            ss.version = ss.version + 1,
+            ss.updatedAt = :now
+        WHERE ss.reservationId = :reservationId
+          AND (ss.status = com.ticketbooking.show.entity.ShowSeatStatus.HELD
+               OR ss.status = com.ticketbooking.show.entity.ShowSeatStatus.LOCKED)
+    """)
+    int bookSeatsForConfirmedReservation(
+            @Param("reservationId") Long reservationId,
+            @Param("now") Instant now
+    );
+
+    /**
+     * Releases seats belonging to a cancelled booking (including BOOKED seats after confirmation)
+     * back to AVAILABLE inventory and clears reservation ownership.
+     */
+    @org.springframework.data.jpa.repository.Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+        UPDATE ShowSeat ss
+        SET ss.status = com.ticketbooking.show.entity.ShowSeatStatus.AVAILABLE,
+            ss.reservationId = NULL,
+            ss.holdExpiresAt = NULL,
+            ss.version = ss.version + 1,
+            ss.updatedAt = :now
+        WHERE ss.reservationId = :reservationId
+          AND (ss.status = com.ticketbooking.show.entity.ShowSeatStatus.BOOKED
+               OR ss.status = com.ticketbooking.show.entity.ShowSeatStatus.HELD
+               OR ss.status = com.ticketbooking.show.entity.ShowSeatStatus.LOCKED)
+    """)
+    int releaseSeatsForCancelledBooking(
+            @Param("reservationId") Long reservationId,
+            @Param("now") Instant now
+    );
+
+    /**
      * Finds show seat IDs currently associated with a given reservation.
      */
     @Query("""

@@ -99,4 +99,15 @@ public interface ShowRepository extends JpaRepository<Show, Long> {
         WHERE s.id = :showId
     """)
     int decrementAvailableSeats(@Param("showId") Long showId, @Param("count") int count);
+
+    /**
+     * Atomically restores available seat count when a booking is cancelled and seats return to AVAILABLE.
+     */
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("""
+        UPDATE Show s
+        SET s.availableSeats = s.availableSeats + :count
+        WHERE s.id = :showId
+    """)
+    int incrementAvailableSeats(@Param("showId") Long showId, @Param("count") int count);
 }

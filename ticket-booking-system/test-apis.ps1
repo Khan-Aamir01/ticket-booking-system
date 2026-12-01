@@ -21,11 +21,17 @@ function Invoke-Api {
         [string]$Uri,
         [object]$Body = $null,
         [string]$Token = $null,
+        [hashtable]$ExtraHeaders = $null,
         [switch]$ExpectError
     )
     $headers = @{ "Content-Type" = "application/json" }
     if ($Token) {
         $headers["Authorization"] = "Bearer $Token"
+    }
+    if ($ExtraHeaders) {
+        foreach ($k in $ExtraHeaders.Keys) {
+            $headers[$k] = $ExtraHeaders[$k]
+        }
     }
     
     $jsonBody = if ($null -ne $Body) { $Body | ConvertTo-Json -Depth 5 } else { $null }
@@ -302,6 +308,213 @@ Write-Host "✅ Inventory Status Verified:" -ForegroundColor Green
 Write-Host "   - HELD Seats Count:      $($heldSeats.Count) (Seat IDs: $(($heldSeats | ForEach-Object { $_.seatNumber }) -join ', '))" -ForegroundColor Cyan
 Write-Host "   - AVAILABLE Seats Count: $($availableSeats.Count)" -ForegroundColor Cyan
 
+# ------------------------------------------------------------------------------
+# 14. Customer 1 Creates Booking Order (POST /api/bookings)
+# ------------------------------------------------------------------------------
+Write-Host "`n19. Customer 1 Creating Booking Order (POST /api/bookings)..." -ForegroundColor Yellow
+$bookingIdempotencyKey = [System.Guid]::NewGuid().ToString()
+$bookingResp = Invoke-Api -Method "POST" -Uri "$BaseUrl/api/bookings" -Token $cust1Token -Body @{
+    reservationId = $reservationId
+    idempotencyKey = $bookingIdempotencyKey
+}
+$bookingData = $bookingResp.data
+$bookingId = $bookingData.id
+$bookingRef = $bookingData.bookingReference
+Write-Host "✅ Booking Created Successfully!" -ForegroundColor Green
+Write-Host "   Booking ID:        $bookingId" -ForegroundColor Cyan
+Write-Host "   Booking Reference: $bookingRef" -ForegroundColor Cyan
+Write-Host "   Status:            $($bookingData.status)" -ForegroundColor Cyan
+Write-Host "   Total Amount:      ₹$($bookingData.totalAmount)" -ForegroundColor Cyan
+Write-Host "   Seats Count:       $($bookingData.seats.Count)" -ForegroundColor Cyan
+
+# ------------------------------------------------------------------------------
+# 15. Booking Idempotency Replay (Same Key -> Same Booking Returned)
+# ------------------------------------------------------------------------------
+Write-Host "`n20. Testing Booking Idempotency Replay with same key..." -ForegroundColor Yellow
+$bookingReplay = Invoke-Api -Method "POST" -Uri "$BaseUrl/api/bookings" -Token $cust1Token -Body @{
+    reservationId = $reservationId
+    idempotencyKey = $bookingIdempotencyKey
+}
+if ($bookingReplay.data.id -eq $bookingId -and $bookingReplay.data.bookingReference -eq $bookingRef) {
+    Write-Host "✅ Idempotent Replay Verified: Returned original booking ID $bookingId ($bookingRef)!" -ForegroundColor Green
+} else {
+    Write-Host "❌ Booking idempotency failure: Got ID $($bookingReplay.data.id), expected $bookingId" -ForegroundColor Red
+    exit 1
+}
+
+# ------------------------------------------------------------------------------
+# 16. Customer 1 Reads Own Booking (GET /api/bookings/{id})
+# ------------------------------------------------------------------------------
+Write-Host "`n21. Customer 1 Retrieving Their Own Booking (GET /api/bookings/$bookingId)..." -ForegroundColor Yellow
+$getOwnBooking = Invoke-Api -Method "GET" -Uri "$BaseUrl/api/bookings/$bookingId" -Token $cust1Token
+Write-Host "✅ Retrieved Booking: Reference $($getOwnBooking.data.bookingReference), Status: $($getOwnBooking.data.status), Total: ₹$($getOwnBooking.data.totalAmount)" -ForegroundColor Green
+
+# ------------------------------------------------------------------------------
+# 17. Customer 2 Attempts to Read Customer 1's Booking (Security Test -> 403)
+# ------------------------------------------------------------------------------
+Write-Host "`n22. Testing Security / Customer Isolation: Customer 2 accessing Customer 1's booking..." -ForegroundColor Yellow
+$bookingSecResult = Invoke-Api -Method "GET" -Uri "$BaseUrl/api/bookings/$bookingId" -Token $cust2Token -ExpectError
+if ($bookingSecResult.StatusCode -eq 403) {
+    Write-Host "✅ 403 Forbidden Received as expected! Booking customer isolation verified." -ForegroundColor Green
+    Write-Host "   Access Denied Message: $($bookingSecResult.Body.message)" -ForegroundColor Gray
+} else {
+    Write-Host "❌ Expected HTTP 403 Forbidden but received HTTP $($bookingSecResult.StatusCode)" -ForegroundColor Red
+    exit 1
+}
+
+# ------------------------------------------------------------------------------
+# 18. Customer 1 Reads Paginated My Bookings (GET /api/bookings/my)
+# ------------------------------------------------------------------------------
+Write-Host "`n23. Customer 1 Retrieving Paginated Bookings (GET /api/bookings/my?page=0&size=10)..." -ForegroundColor Yellow
+$myBookingsResp = Invoke-Api -Method "GET" -Uri "$BaseUrl/api/bookings/my?page=0&size=10" -Token $cust1Token
+$myBookings = $myBookingsResp.data.content
+if ($myBookings.Count -gt 0 -and ($myBookings | Where-Object { $_.id -eq $bookingId })) {
+    Write-Host "✅ Paginated My Bookings Verified! Total Elements: $($myBookingsResp.data.totalElements), Content items: $($myBookings.Count)" -ForegroundColor Green
+    Write-Host "   Found created booking reference: $bookingRef" -ForegroundColor Cyan
+} else {
+    Write-Host "❌ Paginated My Bookings failed: Booking $bookingId not found in list" -ForegroundColor Red
+    exit 1
+}
+
+# ------------------------------------------------------------------------------
+# 19. Payment Attempt #1: Mock Gateway FAILURE (POST /api/payments/initiate)
+# ------------------------------------------------------------------------------
+Write-Host "`n24. Customer 1 Payment Attempt #1 (Simulated FAILURE)..." -ForegroundColor Yellow
+$payKey1 = [System.Guid]::NewGuid().ToString()
+$pay1Resp = Invoke-Api -Method "POST" -Uri "$BaseUrl/api/payments/initiate" -Token $cust1Token `
+    -ExtraHeaders @{ "X-Mock-Payment-Mode" = "FAILURE"; "X-Mock-Payment-Failure-Reason" = "Card declined by issuer" } `
+    -Body @{
+        bookingId = $bookingId
+        paymentMethod = "CARD"
+        idempotencyKey = $payKey1
+        currency = "INR"
+    }
+$pay1 = $pay1Resp.data
+if ($pay1.status -eq "FAILED" -and $pay1.attemptNumber -eq 1 -and $pay1.bookingStatus -eq "PENDING_PAYMENT") {
+    Write-Host "✅ Payment Attempt #1 Failed as expected (Booking kept PENDING_PAYMENT for retry)!" -ForegroundColor Green
+    Write-Host "   Payment ID: $($pay1.id), TxnRef: $($pay1.transactionReference), Reason: $($pay1.failureReason)" -ForegroundColor Cyan
+} else {
+    Write-Host "❌ Unexpected Attempt #1 state: Status=$($pay1.status), BookingStatus=$($pay1.bookingStatus)" -ForegroundColor Red
+    exit 1
+}
+
+# ------------------------------------------------------------------------------
+# 20. Payment Attempt #2: Retry with LOST_RESPONSE (New Payment Row, PENDING)
+# ------------------------------------------------------------------------------
+Write-Host "`n25. Customer 1 Payment Attempt #2 Retry with Simulated LOST_RESPONSE..." -ForegroundColor Yellow
+$payKey2 = [System.Guid]::NewGuid().ToString()
+$pay2Resp = Invoke-Api -Method "POST" -Uri "$BaseUrl/api/payments/initiate" -Token $cust1Token `
+    -ExtraHeaders @{ "X-Mock-Payment-Mode" = "LOST_RESPONSE" } `
+    -Body @{
+        bookingId = $bookingId
+        paymentMethod = "UPI"
+        idempotencyKey = $payKey2
+        currency = "INR"
+    }
+$pay2 = $pay2Resp.data
+$paymentId = $pay2.id
+$txnRef2 = $pay2.transactionReference
+if ($pay2.status -eq "PENDING" -and $pay2.attemptNumber -eq 2 -and $txnRef2 -ne $pay1.transactionReference) {
+    Write-Host "✅ Payment Attempt #2 Created (Attempt #2, Unique TxnRef: $txnRef2) in PENDING awaiting callback!" -ForegroundColor Green
+} else {
+    Write-Host "❌ Unexpected Attempt #2 state: Status=$($pay2.status), Attempt=$($pay2.attemptNumber)" -ForegroundColor Red
+    exit 1
+}
+
+# ------------------------------------------------------------------------------
+# 21. Async Gateway Callback Settles Payment #2 (POST /api/payments/{id}/callback)
+# ------------------------------------------------------------------------------
+Write-Host "`n26. Gateway Callback Settling Payment #$paymentId as SUCCESS..." -ForegroundColor Yellow
+$cbResp = Invoke-Api -Method "POST" -Uri "$BaseUrl/api/payments/$paymentId/callback" -Body @{
+    status = "SUCCESS"
+    transactionReference = $txnRef2
+    gatewayTransactionId = "MOCK-CB-998877"
+    rawPayload = '{"event":"payment.captured"}'
+}
+if ($cbResp.data.status -eq "SUCCESS" -and $cbResp.data.bookingStatus -eq "CONFIRMED" -and -not $cbResp.data.duplicateCallbackIgnored) {
+    Write-Host "✅ Callback Settled Payment & Confirmed Booking ($bookingRef)!" -ForegroundColor Green
+} else {
+    Write-Host "❌ Callback settlement failed: PaymentStatus=$($cbResp.data.status), BookingStatus=$($cbResp.data.bookingStatus)" -ForegroundColor Red
+    exit 1
+}
+
+# ------------------------------------------------------------------------------
+# 22. Duplicate Callback Deduplication Check
+# ------------------------------------------------------------------------------
+Write-Host "`n27. Sending Duplicate Callback to Verify Idempotent Deduplication..." -ForegroundColor Yellow
+$dupCbResp = Invoke-Api -Method "POST" -Uri "$BaseUrl/api/payments/$paymentId/callback" -Body @{
+    status = "SUCCESS"
+    transactionReference = $txnRef2
+    gatewayTransactionId = "MOCK-CB-998877"
+    rawPayload = '{"event":"payment.captured"}'
+}
+if ($dupCbResp.data.status -eq "SUCCESS" -and $dupCbResp.data.duplicateCallbackIgnored -eq $true) {
+    Write-Host "✅ Duplicate Callback Safely Ignored (Idempotent 200 OK)!" -ForegroundColor Green
+} else {
+    Write-Host "❌ Duplicate callback was not flagged as ignored!" -ForegroundColor Red
+    exit 1
+}
+
+# ------------------------------------------------------------------------------
+# 23. GET /api/payments/{id} & Customer Isolation (403)
+# ------------------------------------------------------------------------------
+Write-Host "`n28. Verifying GET /api/payments/$paymentId & Customer Isolation..." -ForegroundColor Yellow
+$getPay1 = Invoke-Api -Method "GET" -Uri "$BaseUrl/api/payments/$paymentId" -Token $cust1Token
+Write-Host "✅ Owner Retrieved Payment: Attempt #$($getPay1.data.attemptNumber), Events Logged: $($getPay1.data.events.Count)" -ForegroundColor Green
+
+$paySecResult = Invoke-Api -Method "GET" -Uri "$BaseUrl/api/payments/$paymentId" -Token $cust2Token -ExpectError
+if ($paySecResult.StatusCode -eq 403) {
+    Write-Host "✅ 403 Forbidden Received when Customer 2 attempted to view Customer 1's payment!" -ForegroundColor Green
+} else {
+    Write-Host "❌ Expected 403 Forbidden on payment lookup, got $($paySecResult.StatusCode)" -ForegroundColor Red
+    exit 1
+}
+
+# ------------------------------------------------------------------------------
+# 24. GET /api/payments/booking/{bookingId} Multi-Attempt Ledger & BOOKED Seats
+# ------------------------------------------------------------------------------
+Write-Host "`n29. Verifying Multi-Attempt Payment History & Permanently BOOKED Seats..." -ForegroundColor Yellow
+$attemptsResp = Invoke-Api -Method "GET" -Uri "$BaseUrl/api/payments/booking/$bookingId" -Token $cust1Token
+if ($attemptsResp.data.Count -eq 2) {
+    Write-Host "✅ Verified 2 separate Payment Attempt rows stored for Booking $bookingRef (Attempt 1: FAILED, Attempt 2: SUCCESS)" -ForegroundColor Green
+} else {
+    Write-Host "❌ Expected 2 payment attempts for booking, found $($attemptsResp.data.Count)" -ForegroundColor Red
+    exit 1
+}
+
+$finalSeatsResp = Invoke-Api -Method "GET" -Uri "$BaseUrl/api/shows/$showId/seats"
+$bookedSeats = $finalSeatsResp.data | Where-Object { $_.status -eq "BOOKED" }
+if ($bookedSeats.Count -eq 2) {
+    Write-Host "✅ Verified ShowSeats Permanently Transitioned from HELD -> BOOKED (Count: $($bookedSeats.Count))!" -ForegroundColor Green
+} else {
+    Write-Host "❌ Expected 2 BOOKED seats, found $($bookedSeats.Count)" -ForegroundColor Red
+    exit 1
+}
+
+# ------------------------------------------------------------------------------
+# 25. Post-Confirmation Booking Cancellation (POST /api/bookings/{id}/cancel)
+# ------------------------------------------------------------------------------
+Write-Host "`n30. Cancelling Confirmed Booking ($bookingRef) -> Refund & Seats Back to AVAILABLE..." -ForegroundColor Yellow
+$cancelResp = Invoke-Api -Method "POST" -Uri "$BaseUrl/api/bookings/$bookingId/cancel" -Token $cust1Token -Body @{
+    reason = "Automated E2E post-confirmation cancellation test"
+}
+if ($cancelResp.data.status -eq "CANCELLED") {
+    Write-Host "✅ Booking Cancelled Successfully ($($cancelResp.data.bookingReference))!" -ForegroundColor Green
+} else {
+    Write-Host "❌ Expected booking status CANCELLED, got $($cancelResp.data.status)" -ForegroundColor Red
+    exit 1
+}
+
+$payAfterCancel = Invoke-Api -Method "GET" -Uri "$BaseUrl/api/payments/$paymentId" -Token $cust1Token
+$seatsAfterCancel = Invoke-Api -Method "GET" -Uri "$BaseUrl/api/shows/$showId/seats"
+$bookedAfterCancel = $seatsAfterCancel.data | Where-Object { $_.status -eq "BOOKED" }
+if ($payAfterCancel.data.status -eq "REFUNDED" -and $bookedAfterCancel.Count -eq 0) {
+    Write-Host "✅ Verified Payment Refunded ($($payAfterCancel.data.status)) & All Seats Returned to AVAILABLE!" -ForegroundColor Green
+} else {
+    Write-Host "❌ Expected payment REFUNDED & 0 BOOKED seats, got Payment=$($payAfterCancel.data.status), BookedSeats=$($bookedAfterCancel.Count)" -ForegroundColor Red
+    exit 1
+}
+
 Write-Host "`n==================================================================" -ForegroundColor Green
-Write-Host "  ALL 18 END-TO-END APIS & WORKFLOWS VALIDATED SUCCESSFULLY!      " -ForegroundColor Green
+Write-Host "  ALL 30 END-TO-END APIS & WORKFLOWS VALIDATED SUCCESSFULLY!      " -ForegroundColor Green
 Write-Host "==================================================================" -ForegroundColor Green

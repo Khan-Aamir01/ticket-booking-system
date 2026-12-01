@@ -1,5 +1,6 @@
 package com.ticketbooking.reservation.service;
 
+import com.ticketbooking.booking.repository.BookingRepository;
 import com.ticketbooking.reservation.config.ReservationProperties;
 import com.ticketbooking.reservation.entity.Reservation;
 import com.ticketbooking.reservation.entity.ReservationStatus;
@@ -8,6 +9,7 @@ import com.ticketbooking.show.repository.ShowRepository;
 import com.ticketbooking.show.repository.ShowSeatRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -53,6 +55,9 @@ public class ExpiryService {
     private final ShowRepository showRepository;
     private final ReservationProperties reservationProperties;
     private final PlatformTransactionManager transactionManager;
+
+    @Autowired(required = false)
+    private BookingRepository bookingRepository;
 
     /**
      * Periodic scheduled sweep reclaiming expired holds.
@@ -132,7 +137,7 @@ public class ExpiryService {
         // Step 2: Atomic release of associated ShowSeats back to AVAILABLE
         int releasedSeats = showSeatRepository.releaseSeatsForExpiredReservation(reservationId, now);
 
-        // Step 3: Increment availableSeats counter on Show entity if show is present
+        // Step 3: Increment availableSeats counter on Show entity & expire any PENDING_PAYMENT booking
         Optional<Reservation> resOpt = reservationRepository.findById(reservationId);
         resOpt.ifPresent(reservation -> {
             if (reservation.getShow() != null && releasedSeats > 0) {
@@ -141,6 +146,11 @@ public class ExpiryService {
                 showRepository.save(show);
             }
         });
+
+        if (bookingRepository != null) {
+            bookingRepository.findByReservationId(reservationId)
+                    .ifPresent(b -> bookingRepository.expireBookingConditionally(b.getId(), now));
+        }
 
         log.info("Expired reservation {} and released {} seat(s) back to AVAILABLE", reservationId, releasedSeats);
         return true;

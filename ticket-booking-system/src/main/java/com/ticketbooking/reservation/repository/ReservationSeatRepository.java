@@ -18,4 +18,6 @@ public interface ReservationSeatRepository extends JpaRepository<ReservationSeat
         WHERE rs.reservation.id = :reservationId
     """)
     List<ReservationSeat> findByReservationIdWithSeats(@Param("reservationId") Long reservationId);
+
+    long countByReservationId(Long reservationId);
 }

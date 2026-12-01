@@ -61,6 +61,8 @@ public abstract class AbstractIntegrationTest {
     private static final List<String> CLEANUP_TABLES = List.of(
             "outbox_events",
             "booking_events",
+            "payment_events",
+            "payment_refunds",
             "payments",
             "bookings",
             "reservation_seats",

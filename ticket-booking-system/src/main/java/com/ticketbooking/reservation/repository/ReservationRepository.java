@@ -69,7 +69,7 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
      * Enforces conditional update: WHERE id = :id AND status = 'HELD' AND expires_at < :now.
      * Returns 1 if transitioned successfully; 0 if already processed or transitioned (e.g. by payment confirmation).
      */
-    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.data.jpa.repository.Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
         UPDATE Reservation r
         SET r.status = com.ticketbooking.reservation.entity.ReservationStatus.EXPIRED,
@@ -89,7 +89,7 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
      * Enforces conditional update: WHERE id = :id AND status = 'HELD' AND expires_at >= :now.
      * Guarantees that if a reservation has already been marked EXPIRED, confirmation fails (returns 0).
      */
-    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.data.jpa.repository.Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
         UPDATE Reservation r
         SET r.status = com.ticketbooking.reservation.entity.ReservationStatus.CONFIRMED,
