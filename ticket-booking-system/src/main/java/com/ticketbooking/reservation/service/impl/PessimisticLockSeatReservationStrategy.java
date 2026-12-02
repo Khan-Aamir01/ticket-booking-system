@@ -4,6 +4,8 @@ import com.ticketbooking.common.exception.DuplicateResourceException;
 import com.ticketbooking.common.exception.InvalidStateException;
 import com.ticketbooking.common.exception.ResourceNotFoundException;
 import com.ticketbooking.common.exception.SeatUnavailableException;
+import com.ticketbooking.messaging.event.ReservationCreated;
+import com.ticketbooking.messaging.outbox.OutboxService;
 import com.ticketbooking.reservation.config.ReservationProperties;
 import com.ticketbooking.reservation.dto.CreateReservationRequest;
 import com.ticketbooking.reservation.dto.ReservationResponse;
@@ -26,6 +28,7 @@ import jakarta.persistence.LockTimeoutException;
 import jakarta.persistence.PessimisticLockException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
@@ -72,6 +75,9 @@ public class PessimisticLockSeatReservationStrategy implements SeatReservationSt
     private final ReservationProperties reservationProperties;
     private final ReservationMapper reservationMapper;
     private final TransactionTemplate transactionTemplate;
+
+    @Autowired(required = false)
+    private OutboxService outboxService;
 
     @Override
     public String getStrategyName() {
@@ -215,6 +221,17 @@ public class PessimisticLockSeatReservationStrategy implements SeatReservationSt
 
         // Update show available seats count atomically in DB
         showRepository.decrementAvailableSeats(show.getId(), lockedSeats.size());
+
+        if (outboxService != null) {
+            outboxService.enqueue("RESERVATION", ReservationCreated.of(
+                    savedReservation.getId(),
+                    userId,
+                    totalAmount,
+                    show.getId(),
+                    request.showSeatIds(),
+                    expiresAt
+            ));
+        }
 
         log.info("Acquired PESSIMISTIC_WRITE lock on {} seats for show {} under reservation {} (expires: {})",
                 lockedSeats.size(), show.getId(), savedReservation.getId(), expiresAt);

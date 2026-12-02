@@ -8,6 +8,9 @@ import com.ticketbooking.booking.service.BookingService;
 import com.ticketbooking.common.exception.InvalidStateException;
 import com.ticketbooking.common.exception.ResourceNotFoundException;
 import com.ticketbooking.common.state.StateTransitionEnforcer;
+import com.ticketbooking.messaging.event.BookingConfirmed;
+import com.ticketbooking.messaging.event.PaymentFailed;
+import com.ticketbooking.messaging.outbox.OutboxService;
 import com.ticketbooking.payment.dto.InitiatePaymentRequest;
 import com.ticketbooking.payment.dto.PaymentCallbackRequest;
 import com.ticketbooking.payment.dto.PaymentCallbackRequest.CallbackStatus;
@@ -40,6 +43,7 @@ import com.ticketbooking.user.entity.UserRole;
 import com.ticketbooking.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
@@ -78,6 +82,9 @@ public class PaymentService {
     private final PaymentMapper paymentMapper;
     private final ObjectMapper objectMapper;
     private final PlatformTransactionManager transactionManager;
+
+    @Autowired(required = false)
+    private OutboxService outboxService;
 
     /**
      * Internal exception thrown inside a confirmation transaction when Reservation expiry
@@ -293,6 +300,7 @@ public class PaymentService {
                             Map.of("failureReason", reason, "source", "RECONCILIATION"),
                             effectiveActor
                     );
+                    enqueuePaymentFailedOutbox(saved, reason);
                 }
                 return loadPaymentResponse(saved, false);
             });
@@ -691,6 +699,7 @@ public class PaymentService {
                         Map.of("transactionReference", latest.getTransactionReference(), "reason", reason),
                         actorEmail
                 );
+                enqueuePaymentFailedOutbox(latest, reason);
             }
             return new OutcomeResolution(loadPaymentResponse(latest, false), false,
                     latest.getId(), latest.getTransactionReference(), null, null);
@@ -736,6 +745,7 @@ public class PaymentService {
                                     "processingTimeMs", result.processingTimeMs()),
                             actorEmail
                     );
+                    enqueuePaymentFailedOutbox(saved, result.failureReason());
                 }
                 return new OutcomeResolution(loadPaymentResponse(saved, false), simDup,
                         saved.getId(), saved.getTransactionReference(), saved.getGatewayTransactionId(), CallbackStatus.FAILED);
@@ -825,6 +835,7 @@ public class PaymentService {
                     Map.of("failureReason", reason, "source", "CALLBACK"),
                     actor
             );
+            enqueuePaymentFailedOutbox(saved, reason);
 
             return new OutcomeResolution(loadPaymentResponse(saved, false), false,
                     saved.getId(), saved.getTransactionReference(), saved.getGatewayTransactionId(), null);
@@ -1000,6 +1011,18 @@ public class PaymentService {
                     Map.of("bookingReference", confirmedBooking.getBookingReference(), "paymentId", savedPayment.getId()),
                     actor
             );
+
+            if (outboxService != null) {
+                outboxService.enqueue("BOOKING", BookingConfirmed.of(
+                        confirmedBooking.getId(),
+                        confirmedBooking.getUser() != null ? confirmedBooking.getUser().getId() : null,
+                        confirmedBooking.getTotalAmount(),
+                        confirmedBooking.getBookingReference(),
+                        confirmedBooking.getShow() != null ? confirmedBooking.getShow().getId() : null,
+                        reservationId,
+                        savedPayment.getTransactionReference()
+                ));
+            }
         }
 
         log.info("Conditionally settled paymentId={} (txnRef={}): Booking {} CONFIRMED, Reservation {} CONFIRMED, {} seat(s) BOOKED",
@@ -1224,5 +1247,19 @@ public class PaymentService {
 
     private String nullToEmpty(String value) {
         return value != null ? value : "";
+    }
+
+    private void enqueuePaymentFailedOutbox(Payment payment, String failureReason) {
+        if (outboxService != null && payment != null && payment.getBooking() != null) {
+            outboxService.enqueue("BOOKING", PaymentFailed.of(
+                    payment.getBooking().getId(),
+                    payment.getUser() != null ? payment.getUser().getId() : null,
+                    payment.getAmount(),
+                    payment.getId(),
+                    payment.getTransactionReference(),
+                    payment.getAttemptNumber(),
+                    failureReason
+            ));
+        }
     }
 }

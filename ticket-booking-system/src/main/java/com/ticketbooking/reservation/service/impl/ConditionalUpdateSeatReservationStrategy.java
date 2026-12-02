@@ -3,6 +3,8 @@ package com.ticketbooking.reservation.service.impl;
 import com.ticketbooking.common.exception.InvalidStateException;
 import com.ticketbooking.common.exception.ResourceNotFoundException;
 import com.ticketbooking.common.exception.SeatUnavailableException;
+import com.ticketbooking.messaging.event.ReservationCreated;
+import com.ticketbooking.messaging.outbox.OutboxService;
 import com.ticketbooking.reservation.config.ReservationProperties;
 import com.ticketbooking.reservation.dto.CreateReservationRequest;
 import com.ticketbooking.reservation.dto.ReservationResponse;
@@ -22,6 +24,7 @@ import com.ticketbooking.user.entity.User;
 import com.ticketbooking.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -67,6 +70,9 @@ public class ConditionalUpdateSeatReservationStrategy implements SeatReservation
     private final UserRepository userRepository;
     private final ReservationProperties reservationProperties;
     private final ReservationMapper reservationMapper;
+
+    @Autowired(required = false)
+    private OutboxService outboxService;
 
     @Override
     public String getStrategyName() {
@@ -211,6 +217,17 @@ public class ConditionalUpdateSeatReservationStrategy implements SeatReservation
 
         // Update cached available seats count on Show atomically in DB
         showRepository.decrementAvailableSeats(show.getId(), sortedSeatIds.size());
+
+        if (outboxService != null) {
+            outboxService.enqueue("RESERVATION", ReservationCreated.of(
+                    savedReservation.getId(),
+                    userId,
+                    totalAmount,
+                    show.getId(),
+                    sortedSeatIds,
+                    expiresAt
+            ));
+        }
 
         log.info("Acquired {} seats for show {} under reservation {} using CONDITIONAL_UPDATE (expires: {})",
                 updatedRows, show.getId(), savedReservation.getId(), expiresAt);

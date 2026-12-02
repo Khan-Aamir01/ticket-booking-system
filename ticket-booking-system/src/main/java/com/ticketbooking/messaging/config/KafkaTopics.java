@@ -14,6 +14,11 @@ public final class KafkaTopics {
     public static final String BOOKING_EVENTS = "booking-events";
     public static final String PAYMENT_EVENTS = "payment-events";
 
+    public static final String DLT_SUFFIX = ".DLT";
+    public static final String RESERVATION_EVENTS_DLT = RESERVATION_EVENTS + DLT_SUFFIX;
+    public static final String BOOKING_EVENTS_DLT = BOOKING_EVENTS + DLT_SUFFIX;
+    public static final String PAYMENT_EVENTS_DLT = PAYMENT_EVENTS + DLT_SUFFIX;
+
     private KafkaTopics() {
     }
 

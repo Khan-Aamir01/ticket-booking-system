@@ -1,6 +1,8 @@
 package com.ticketbooking.reservation.service;
 
 import com.ticketbooking.booking.repository.BookingRepository;
+import com.ticketbooking.messaging.event.ReservationExpired;
+import com.ticketbooking.messaging.outbox.OutboxService;
 import com.ticketbooking.reservation.config.ReservationProperties;
 import com.ticketbooking.reservation.entity.Reservation;
 import com.ticketbooking.reservation.entity.ReservationStatus;
@@ -58,6 +60,9 @@ public class ExpiryService {
 
     @Autowired(required = false)
     private BookingRepository bookingRepository;
+
+    @Autowired(required = false)
+    private OutboxService outboxService;
 
     /**
      * Periodic scheduled sweep reclaiming expired holds.
@@ -144,6 +149,15 @@ public class ExpiryService {
                 var show = reservation.getShow();
                 show.setAvailableSeats(show.getAvailableSeats() + releasedSeats);
                 showRepository.save(show);
+            }
+            if (outboxService != null) {
+                outboxService.enqueue("RESERVATION", ReservationExpired.of(
+                        reservationId,
+                        reservation.getUser() != null ? reservation.getUser().getId() : null,
+                        reservation.getTotalAmount(),
+                        reservation.getShow() != null ? reservation.getShow().getId() : null,
+                        releasedSeats
+                ));
             }
         });
 

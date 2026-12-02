@@ -59,6 +59,7 @@ public abstract class AbstractIntegrationTest {
      * Prevents cross-test data pollution in the shared container.
      */
     private static final List<String> CLEANUP_TABLES = List.of(
+            "processed_events",
             "outbox_events",
             "booking_events",
             "payment_events",

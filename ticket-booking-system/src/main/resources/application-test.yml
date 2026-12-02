@@ -33,6 +33,10 @@ spring:
     listener:
       auto-startup: false
 
+outbox:
+  publisher:
+    enabled: false
+
 logging:
   level:
     com.ticketbooking: DEBUG

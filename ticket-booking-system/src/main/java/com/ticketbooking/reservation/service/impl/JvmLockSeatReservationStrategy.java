@@ -4,6 +4,8 @@ import com.ticketbooking.common.exception.DuplicateResourceException;
 import com.ticketbooking.common.exception.InvalidStateException;
 import com.ticketbooking.common.exception.ResourceNotFoundException;
 import com.ticketbooking.common.exception.SeatUnavailableException;
+import com.ticketbooking.messaging.event.ReservationCreated;
+import com.ticketbooking.messaging.outbox.OutboxService;
 import com.ticketbooking.reservation.config.ReservationProperties;
 import com.ticketbooking.reservation.dto.CreateReservationRequest;
 import com.ticketbooking.reservation.dto.ReservationResponse;
@@ -24,6 +26,7 @@ import com.ticketbooking.user.entity.User;
 import com.ticketbooking.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -62,6 +65,9 @@ public class JvmLockSeatReservationStrategy implements SeatReservationStrategy {
     private final ReservationProperties reservationProperties;
     private final ReservationMapper reservationMapper;
     private final TransactionTemplate transactionTemplate;
+
+    @Autowired(required = false)
+    private OutboxService outboxService;
 
     /**
      * In-memory striped locks keyed per show ID.
@@ -184,6 +190,17 @@ public class JvmLockSeatReservationStrategy implements SeatReservationStrategy {
 
         // Update available seats count on show atomically in DB
         showRepository.decrementAvailableSeats(show.getId(), requestedSeats.size());
+
+        if (outboxService != null) {
+            outboxService.enqueue("RESERVATION", ReservationCreated.of(
+                    savedReservation.getId(),
+                    userId,
+                    totalAmount,
+                    show.getId(),
+                    request.showSeatIds(),
+                    expiresAt
+            ));
+        }
 
         log.info("Successfully acquired hold on {} seats for show {} under reservation {} (expires: {})",
                 requestedSeats.size(), show.getId(), savedReservation.getId(), expiresAt);

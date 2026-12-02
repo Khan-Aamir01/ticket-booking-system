@@ -84,3 +84,20 @@ payment:
     pending-timeout: 30s
     batch-size: 100
 
+outbox:
+  publisher:
+    enabled: true
+    fixed-delay-ms: 2000
+    batch-size: 50
+    max-retries: 5
+    send-timeout-seconds: 5
+
+notification:
+  consumer:
+    group-id: notification-consumer-group
+    retry:
+      initial-interval-ms: 1000
+      multiplier: 2.0
+      max-interval-ms: 10000
+      max-retries: 2
+

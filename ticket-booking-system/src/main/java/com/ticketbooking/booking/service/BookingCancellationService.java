@@ -9,6 +9,8 @@ import com.ticketbooking.booking.repository.BookingRepository;
 import com.ticketbooking.common.exception.InvalidStateException;
 import com.ticketbooking.common.exception.ResourceNotFoundException;
 import com.ticketbooking.common.state.StateTransitionEnforcer;
+import com.ticketbooking.messaging.event.BookingCancelled;
+import com.ticketbooking.messaging.outbox.OutboxService;
 import com.ticketbooking.payment.entity.Payment;
 import com.ticketbooking.payment.entity.PaymentRefund;
 import com.ticketbooking.payment.entity.PaymentRefundStatus;
@@ -20,6 +22,7 @@ import com.ticketbooking.show.repository.ShowSeatRepository;
 import com.ticketbooking.user.entity.UserRole;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -50,6 +53,9 @@ public class BookingCancellationService {
     private final ShowSeatRepository showSeatRepository;
     private final ShowRepository showRepository;
     private final PlatformTransactionManager transactionManager;
+
+    @Autowired(required = false)
+    private OutboxService outboxService;
 
     private record CancellationPrep(
             Long bookingId,
@@ -159,6 +165,17 @@ public class BookingCancellationService {
                 .filter(p -> p.getStatus() == PaymentStatus.SUCCESS || p.getStatus() == PaymentStatus.REFUND_REQUIRED)
                 .map(Payment::getId)
                 .toList();
+
+        if (outboxService != null) {
+            outboxService.enqueue("BOOKING", BookingCancelled.of(
+                    cancelledBooking.getId(),
+                    cancelledBooking.getUser() != null ? cancelledBooking.getUser().getId() : null,
+                    cancelledBooking.getTotalAmount(),
+                    cancelledBooking.getBookingReference(),
+                    reason,
+                    !refundablePaymentIds.isEmpty()
+            ));
+        }
 
         log.info("Cancelled booking {} (previous status: {}), released {} seat(s) to AVAILABLE; {} payment(s) queued for refund",
                 cancelledBooking.getBookingReference(), previousStatus, releasedSeats, refundablePaymentIds.size());

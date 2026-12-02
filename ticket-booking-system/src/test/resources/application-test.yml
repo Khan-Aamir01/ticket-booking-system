@@ -7,7 +7,25 @@ spring:
     baseline-on-migrate: true
     validate-on-migrate: false
     clean-disabled: false
+  kafka:
+    admin:
+      auto-create: false
+    listener:
+      auto-startup: false
 
 reservation:
   expiry:
     enabled: false # disable scheduled background timer in tests
+
+outbox:
+  publisher:
+    enabled: false # disable background outbox poller by default in tests
+
+notification:
+  consumer:
+    group-id: notification-consumer-group
+    retry:
+      initial-interval-ms: 50
+      multiplier: 2.0
+      max-interval-ms: 200
+      max-retries: 2
