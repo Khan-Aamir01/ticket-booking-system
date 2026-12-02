@@ -27,6 +27,12 @@ spring:
         format_sql: false
         dialect: org.hibernate.dialect.OracleDialect
 
+  kafka:
+    admin:
+      auto-create: false
+    listener:
+      auto-startup: false
+
 logging:
   level:
     com.ticketbooking: DEBUG

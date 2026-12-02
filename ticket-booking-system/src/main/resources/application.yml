@@ -30,6 +30,16 @@ spring:
     baseline-on-migrate: true
     validate-on-migrate: true
 
+  kafka:
+    bootstrap-servers: localhost:9092
+    admin:
+      auto-create: true
+      fail-fast: false
+    consumer:
+      group-id: ticket-booking-group
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+
 server:
   port: 8080
   shutdown: graceful
