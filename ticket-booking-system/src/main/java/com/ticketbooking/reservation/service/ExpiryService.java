@@ -1,8 +1,10 @@
 package com.ticketbooking.reservation.service;
 
 import com.ticketbooking.booking.repository.BookingRepository;
+import com.ticketbooking.common.metrics.BookingMetricsService;
 import com.ticketbooking.messaging.event.ReservationExpired;
 import com.ticketbooking.messaging.outbox.OutboxService;
+import io.micrometer.core.instrument.Timer;
 import com.ticketbooking.reservation.config.ReservationProperties;
 import com.ticketbooking.reservation.entity.Reservation;
 import com.ticketbooking.reservation.entity.ReservationStatus;
@@ -64,6 +66,9 @@ public class ExpiryService {
     @Autowired(required = false)
     private OutboxService outboxService;
 
+    @Autowired(required = false)
+    private BookingMetricsService metricsService;
+
     /**
      * Periodic scheduled sweep reclaiming expired holds.
      * Fixed delay runs every 10 seconds by default (configurable via reservation.expiry.fixed-delay-ms).
@@ -90,39 +95,49 @@ public class ExpiryService {
      * Returns the number of successfully expired reservations.
      */
     public int processExpiredBatch() {
-        int batchSize = reservationProperties.getExpiry().getBatchSize();
-        Instant now = Instant.now();
+        Timer.Sample timerSample = (metricsService != null) ? metricsService.startTimer() : null;
+        try {
+            int batchSize = reservationProperties.getExpiry().getBatchSize();
+            Instant now = Instant.now();
 
-        // 1. Fetch expired reservation candidate IDs in bounded batch
-        List<Long> candidateIds = reservationRepository.findExpiredCandidateIds(now, PageRequest.of(0, batchSize));
+            // 1. Fetch expired reservation candidate IDs in bounded batch
+            List<Long> candidateIds = reservationRepository.findExpiredCandidateIds(now, PageRequest.of(0, batchSize));
 
-        if (candidateIds.isEmpty()) {
-            return 0;
-        }
+            if (candidateIds.isEmpty()) {
+                return 0;
+            }
 
-        log.debug("Found {} expired reservation candidate(s) to process (batch limit: {})",
-                candidateIds.size(), batchSize);
+            log.debug("Found {} expired reservation candidate(s) to process (batch limit: {})",
+                    candidateIds.size(), batchSize);
 
-        int successCount = 0;
-        TransactionTemplate requiresNewTemplate = new TransactionTemplate(transactionManager);
-        requiresNewTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            int successCount = 0;
+            TransactionTemplate requiresNewTemplate = new TransactionTemplate(transactionManager);
+            requiresNewTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
 
-        // 2. Process each reservation in its own isolated transaction boundary
-        for (Long reservationId : candidateIds) {
-            try {
-                boolean expired = Boolean.TRUE.equals(
-                        requiresNewTemplate.execute(status -> expireSingleReservation(reservationId, Instant.now()))
-                );
-                if (expired) {
-                    successCount++;
+            // 2. Process each reservation in its own isolated transaction boundary
+            for (Long reservationId : candidateIds) {
+                try {
+                    boolean expired = Boolean.TRUE.equals(
+                            requiresNewTemplate.execute(status -> expireSingleReservation(reservationId, Instant.now()))
+                    );
+                    if (expired) {
+                        successCount++;
+                    }
+                } catch (Exception ex) {
+                    log.error("Failed to expire reservation ID {}: {}", reservationId, ex.getMessage(), ex);
+                    // Continues loop: one failure does not halt processing of other reservations
                 }
-            } catch (Exception ex) {
-                log.error("Failed to expire reservation ID {}: {}", reservationId, ex.getMessage(), ex);
-                // Continues loop: one failure does not halt processing of other reservations
+            }
+
+            if (metricsService != null && successCount > 0) {
+                metricsService.recordReservationsExpired(successCount);
+            }
+            return successCount;
+        } finally {
+            if (metricsService != null) {
+                metricsService.recordExpiryBatchDuration(timerSample);
             }
         }
-
-        return successCount;
     }
 
     /**

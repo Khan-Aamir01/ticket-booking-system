@@ -167,7 +167,7 @@ class AuthAndSecurityIntegrationTest extends AbstractIntegrationTest {
                         .header("Authorization", "Bearer " + customerToken))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status", is(403)))
-                .andExpect(jsonPath("$.code", is("FORBIDDEN")));
+                .andExpect(jsonPath("$.code", is("ACCESS_DENIED")));
 
         // Create ADMIN user and verify admin can access successfully
         User admin = User.builder()

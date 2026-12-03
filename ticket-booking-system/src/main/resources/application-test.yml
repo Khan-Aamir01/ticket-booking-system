@@ -44,6 +44,18 @@ logging:
     org.flywaydb: INFO
 
 jwt:
-  secret: 404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970
-  expiration: 86400000
+  secret: ${JWT_SECRET:dGVzdC1vbmx5LWp3dC1zZWNyZXQta2V5LTI1Ni1iaXQtZm9yLWludGVncmF0aW9uLXRlc3Rz}
+  expiration: 900000
+  refresh:
+    enabled: true
+    expiration-ms: 604800000
+
+security:
+  cors:
+    allowed-origins: http://localhost:3000,http://localhost:5173
+  rate-limit:
+    login:
+      enabled: true
+      max-attempts: 20
+      window-seconds: 60
 

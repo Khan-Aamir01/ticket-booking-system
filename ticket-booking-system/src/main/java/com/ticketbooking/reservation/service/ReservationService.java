@@ -1,6 +1,8 @@
 package com.ticketbooking.reservation.service;
 
 import com.ticketbooking.common.exception.ResourceNotFoundException;
+import com.ticketbooking.common.exception.SeatUnavailableException;
+import com.ticketbooking.common.metrics.BookingMetricsService;
 import com.ticketbooking.reservation.config.ReservationProperties;
 import com.ticketbooking.reservation.dto.CreateReservationRequest;
 import com.ticketbooking.reservation.dto.ReservationResponse;
@@ -10,6 +12,9 @@ import com.ticketbooking.reservation.repository.ReservationRepository;
 import com.ticketbooking.user.entity.User;
 import com.ticketbooking.user.repository.UserRepository;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -34,6 +39,9 @@ public class ReservationService {
     private final ReservationRepository reservationRepository;
     private final UserRepository userRepository;
     private final ReservationMapper reservationMapper;
+
+    @Autowired(required = false)
+    private BookingMetricsService metricsService;
 
     public ReservationService(
             List<SeatReservationStrategy> strategies,
@@ -74,9 +82,21 @@ public class ReservationService {
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResourceNotFoundException("User", email));
 
+        if (metricsService != null) {
+            metricsService.recordReservationAttempt();
+        }
         SeatReservationStrategy strategy = getActiveStrategy();
         log.debug("Executing seat reservation with strategy: {}", strategy.getStrategyName());
-        return strategy.reserveSeats(request, user.getId());
+        try {
+            return strategy.reserveSeats(request, user.getId());
+        } catch (SeatUnavailableException
+                 | ObjectOptimisticLockingFailureException
+                 | PessimisticLockingFailureException ex) {
+            if (metricsService != null) {
+                metricsService.recordReservationConflict();
+            }
+            throw ex;
+        }
     }
 
     /**
@@ -92,13 +112,14 @@ public class ReservationService {
     }
 
     /**
-     * Looks up reservation by unique checkout token.
+     * Looks up reservation by unique checkout token, ensuring caller owns the reservation or is ADMIN.
      */
     @Transactional(readOnly = true)
-    public ReservationResponse getReservationByToken(String token) {
+    public ReservationResponse getReservationByToken(String token, Authentication authentication) {
         Reservation reservation = reservationRepository.findByReservationToken(token)
                 .orElseThrow(() -> new ResourceNotFoundException("Reservation", token));
 
+        validateOwnershipOrAdmin(reservation, authentication);
         return reservationMapper.toResponse(reservation);
     }
 

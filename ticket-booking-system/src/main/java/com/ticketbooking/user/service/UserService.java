@@ -31,7 +31,7 @@ public class UserService {
             user.setPhone(request.phone().trim());
         }
         User updated = userRepository.save(user);
-        log.info("Updated profile for user: {}", email);
+        log.info("Updated profile for userId={}", updated.getId());
         return UserProfileResponse.fromEntity(updated);
     }
 

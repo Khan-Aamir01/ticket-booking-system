@@ -1,6 +1,7 @@
 package com.ticketbooking.movie.dto;
 
 import com.fasterxml.jackson.annotation.JsonAlias;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -20,7 +21,8 @@ public record UpdateMovieRequest(
         @Size(max = 4000, message = "Movie description must not exceed 4000 characters")
         String description,
 
-        List<String> genres,
+        @Size(max = 20, message = "Genres list cannot exceed 20 items")
+        List<@NotBlank(message = "Genre entry must not be blank") @Size(max = 50, message = "Genre must not exceed 50 characters") String> genres,
 
         @NotBlank(message = "Language must not be blank")
         @Size(max = 50, message = "Language must not exceed 50 characters")
@@ -28,6 +30,7 @@ public record UpdateMovieRequest(
 
         @NotNull(message = "Movie duration in minutes is required")
         @Min(value = 1, message = "Movie duration must be at least 1 minute")
+        @Max(value = 600, message = "Movie duration must not exceed 600 minutes")
         @JsonAlias({"duration", "durationMinutes"})
         Integer durationMinutes,
 

@@ -3,6 +3,8 @@ package com.ticketbooking.payment.dto;
 import com.ticketbooking.payment.entity.PaymentMethod;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
 /**
@@ -10,6 +12,7 @@ import jakarta.validation.constraints.Size;
  */
 public record InitiatePaymentRequest(
         @NotNull(message = "Booking ID is required")
+        @Positive(message = "Booking ID must be positive")
         Long bookingId,
 
         @NotNull(message = "Payment method is required")
@@ -20,6 +23,7 @@ public record InitiatePaymentRequest(
         String idempotencyKey,
 
         @Size(min = 3, max = 3, message = "Currency must be a 3-letter ISO code")
+        @Pattern(regexp = "^[A-Za-z]{3}$", message = "Currency must contain 3 alphabetic characters")
         String currency
 ) {
 }

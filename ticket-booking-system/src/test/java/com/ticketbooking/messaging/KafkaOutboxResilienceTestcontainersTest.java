@@ -74,9 +74,12 @@ import org.springframework.kafka.listener.MessageListenerContainer;
 import org.springframework.kafka.support.SendResult;
 import org.springframework.kafka.test.utils.ContainerTestUtils;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
@@ -105,6 +108,7 @@ import static org.mockito.Mockito.*;
 
 @Slf4j
 @Tag("integration")
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 @TestPropertySource(properties = {
         "spring.kafka.admin.auto-create=true",
@@ -382,15 +386,19 @@ class KafkaOutboxResilienceTestcontainersTest extends AbstractIntegrationTest {
         BookingConfirmed crashEvent = BookingConfirmed.of(
                 8201L, customer.getId(), new BigDecimal("700.00"), "BKG-CRASH-1", show.getId(), 7201L, "TXN-CRASH-1");
 
-        // Simulate crash AFTER NotificationProcessingService commits processed_events + notification,
-        // BEFORE NotificationConsumer calls acknowledgment.acknowledge().
+        // Simulate crash AFTER NotificationProcessingService commits processed_events + notification
+        // (via TransactionSynchronization.afterCommit), BEFORE NotificationConsumer calls acknowledgment.acknowledge().
         AtomicInteger deliveryCount = new AtomicInteger(0);
         doAnswer(invocation -> {
-            Object result = invocation.callRealMethod();
-            if (deliveryCount.incrementAndGet() == 1) {
-                throw new RuntimeException("Simulated consumer crash before manual offset commit");
+            if (deliveryCount.incrementAndGet() == 1 && TransactionSynchronizationManager.isSynchronizationActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        throw new RuntimeException("Simulated consumer crash after DB commit before manual offset commit");
+                    }
+                });
             }
-            return result;
+            return invocation.callRealMethod();
         }).when(notificationProcessingService).processEvent(
                 argThat(e -> e != null && e.eventId().equals(crashEvent.eventId())),
                 anyString(), anyString(), anyInt(), anyLong());

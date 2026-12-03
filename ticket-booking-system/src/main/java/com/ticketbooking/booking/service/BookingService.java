@@ -11,6 +11,7 @@ import com.ticketbooking.booking.repository.BookingEventRepository;
 import com.ticketbooking.booking.repository.BookingRepository;
 import com.ticketbooking.common.exception.InvalidStateException;
 import com.ticketbooking.common.exception.ResourceNotFoundException;
+import com.ticketbooking.common.util.LogMaskingUtils;
 import com.ticketbooking.reservation.entity.Reservation;
 import com.ticketbooking.reservation.entity.ReservationSeat;
 import com.ticketbooking.reservation.entity.ReservationStatus;
@@ -251,7 +252,8 @@ public class BookingService {
         }
         String email = authentication.getName();
         if (booking.getUser() == null || !Objects.equals(booking.getUser().getEmail(), email)) {
-            log.warn("Access denied on booking {}: Authenticated user {} is not owner", booking.getId(), email);
+            log.warn("Access denied on booking {}: principal {} is not owner",
+                    booking.getId(), LogMaskingUtils.maskEmail(email));
             throw new AccessDeniedException("You are not authorized to view this booking");
         }
     }

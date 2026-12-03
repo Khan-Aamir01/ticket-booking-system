@@ -6,35 +6,54 @@ import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
+import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
 
 import javax.crypto.SecretKey;
+import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Function;
 
 /**
- * Service responsible for creating, signing, parsing, and validating JSON Web Tokens (JWT).
+ * Service responsible for creating, signing, parsing, and validating short-lived access JWTs.
+ * Signing secret must be supplied via {@code JWT_SECRET} / {@code jwt.secret} and must be >= 256 bits.
  */
 @Slf4j
 @Service
 public class JwtService {
 
-    @Value("${jwt.secret:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}")
+    private static final String ACCESS_TOKEN_TYPE = "ACCESS";
+
+    @Value("${jwt.secret}")
     private String secretKey;
 
-    @Value("${jwt.expiration:86400000}")
+    @Value("${jwt.expiration:900000}")
     private long jwtExpirationMs;
+
+    @PostConstruct
+    void validateConfiguration() {
+        getSigningKey();
+        if (jwtExpirationMs <= 0) {
+            throw new IllegalStateException("jwt.expiration must be positive");
+        }
+        log.info("Initialized JwtService with access token TTL={}s", jwtExpirationMs / 1000L);
+    }
+
+    public long getAccessTokenExpirationSeconds() {
+        return Math.max(1L, jwtExpirationMs / 1000L);
+    }
 
     public String generateToken(User user) {
         Map<String, Object> extraClaims = new HashMap<>();
         extraClaims.put("userId", user.getId());
         extraClaims.put("role", "ROLE_" + user.getRole().name());
         extraClaims.put("fullName", user.getFullName());
+        extraClaims.put("tokenType", ACCESS_TOKEN_TYPE);
         return buildToken(extraClaims, user.getEmail(), jwtExpirationMs);
     }
 
@@ -43,6 +62,7 @@ public class JwtService {
         extraClaims.put("userId", user.getId());
         extraClaims.put("role", "ROLE_" + user.getRole().name());
         extraClaims.put("fullName", user.getFullName());
+        extraClaims.put("tokenType", ACCESS_TOKEN_TYPE);
         return buildToken(extraClaims, user.getEmail(), customExpirationMs);
     }
 
@@ -75,8 +95,14 @@ public class JwtService {
     }
 
     public boolean isTokenValid(String token, UserDetails userDetails) {
-        final String username = extractUsername(token);
-        return (username.equals(userDetails.getUsername())) && !isTokenExpired(token);
+        final Claims claims = extractAllClaims(token);
+        final String username = claims.getSubject();
+        final String tokenType = claims.get("tokenType", String.class);
+        boolean validType = tokenType == null || ACCESS_TOKEN_TYPE.equals(tokenType);
+        return validType
+                && username != null
+                && username.equals(userDetails.getUsername())
+                && !claims.getExpiration().before(new Date());
     }
 
     public boolean isTokenExpired(String token) {
@@ -100,14 +126,17 @@ public class JwtService {
     }
 
     private SecretKey getSigningKey() {
+        if (secretKey == null || secretKey.isBlank()) {
+            throw new IllegalStateException("JWT secret key must be configured via JWT_SECRET / jwt.secret");
+        }
         byte[] keyBytes;
         try {
-            keyBytes = Decoders.BASE64.decode(secretKey);
+            keyBytes = Decoders.BASE64.decode(secretKey.trim());
         } catch (Exception e) {
-            keyBytes = secretKey.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            keyBytes = secretKey.trim().getBytes(StandardCharsets.UTF_8);
         }
         if (keyBytes.length < 32) {
-            keyBytes = java.util.Arrays.copyOf(keyBytes, 32);
+            throw new IllegalStateException("JWT secret key must be at least 256 bits (32 bytes)");
         }
         return Keys.hmacShaKeyFor(keyBytes);
     }

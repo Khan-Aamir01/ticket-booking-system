@@ -1,5 +1,6 @@
 package com.ticketbooking.messaging.notification;
 
+import com.ticketbooking.common.util.LogMaskingUtils;
 import com.ticketbooking.messaging.event.*;
 import com.ticketbooking.user.entity.User;
 import com.ticketbooking.user.repository.UserRepository;
@@ -24,7 +25,7 @@ public class SimulatedNotificationSender implements NotificationSender {
         String summary = formatMessage(event);
 
         log.info("[NOTIFICATION][EMAIL] to={} eventId={} type={} aggregateId={} | {}",
-                recipient, event.eventId(), event.eventType(), event.aggregateId(), summary);
+                LogMaskingUtils.maskEmail(recipient), event.eventId(), event.eventType(), event.aggregateId(), summary);
         log.info("[NOTIFICATION][SMS] userId={} eventId={} type={} aggregateId={} | {}",
                 event.userId(), event.eventId(), event.eventType(), event.aggregateId(), summary);
     }

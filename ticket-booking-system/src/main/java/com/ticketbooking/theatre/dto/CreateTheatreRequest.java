@@ -1,6 +1,8 @@
 package com.ticketbooking.theatre.dto;
 
+import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
 /**
@@ -28,8 +30,11 @@ public record CreateTheatreRequest(
         @Size(max = 20, message = "Phone must not exceed 20 characters")
         String phone,
 
+        @Email(message = "Invalid manager email format")
+        @Size(max = 255, message = "Manager email must not exceed 255 characters")
         String managerEmail,
 
+        @Positive(message = "Manager ID must be positive")
         Long managerId
 ) {
 }

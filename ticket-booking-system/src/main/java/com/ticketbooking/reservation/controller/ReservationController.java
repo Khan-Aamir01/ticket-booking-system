@@ -49,10 +49,12 @@ public class ReservationController {
     }
 
     @GetMapping("/token/{token}")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<ReservationResponse>> getReservationByToken(
-            @PathVariable String token
+            @PathVariable String token,
+            Authentication authentication
     ) {
-        ReservationResponse response = reservationService.getReservationByToken(token);
+        ReservationResponse response = reservationService.getReservationByToken(token, authentication);
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 }

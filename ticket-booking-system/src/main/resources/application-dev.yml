@@ -26,10 +26,11 @@ spring:
         format_sql: true
         dialect: org.hibernate.dialect.OracleDialect
 
+jwt:
+  secret: ${JWT_SECRET:ZGV2LW9ubHktbG9jYWwtMjU2LWJpdC1qd3Qtc2VjcmV0LWtleS1mb3ItdGlja2V0LWJvb2tpbmc=}
+
 logging:
   level:
-    com.ticketbooking: DEBUG
-    org.hibernate.SQL: DEBUG
-    org.hibernate.type.descriptor.sql.BasicBinder: TRACE
+    com.ticketbooking: INFO
     org.flywaydb: INFO
 

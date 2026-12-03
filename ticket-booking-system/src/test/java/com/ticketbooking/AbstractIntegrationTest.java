@@ -74,6 +74,7 @@ public abstract class AbstractIntegrationTest {
             "screens",
             "theatres",
             "movies",
+            "refresh_tokens",
             "users"
     );
 

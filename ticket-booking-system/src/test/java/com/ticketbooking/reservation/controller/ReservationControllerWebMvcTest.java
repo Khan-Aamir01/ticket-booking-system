@@ -191,20 +191,36 @@ class ReservationControllerWebMvcTest {
     }
 
     @Test
-    @DisplayName("GET /api/reservations/token/{token} returns reservation publicly without JWT")
-    void shouldGetReservationByTokenPublicly() throws Exception {
+    @DisplayName("GET /api/reservations/token/{token} requires JWT (401) and enforces ownership (403/200)")
+    void shouldEnforceAuthAndOwnershipForGetReservationByToken() throws Exception {
+        // 1. Unauthenticated caller receives 401
+        mockMvc.perform(get("/api/reservations/token/token-private-123"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code", is("UNAUTHORIZED")));
+
+        // 2. Different customer receives 403
+        String otherToken = generateToken("other@mail.com", UserRole.CUSTOMER);
+        when(reservationService.getReservationByToken(eq("token-private-123"), any(Authentication.class)))
+                .thenThrow(new AccessDeniedException("You are not authorized to view this reservation"));
+        mockMvc.perform(get("/api/reservations/token/token-private-123")
+                        .header("Authorization", "Bearer " + otherToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code", is("ACCESS_DENIED")));
+
+        // 3. Owner receives 200 OK
+        String ownerToken = generateToken("customer@mail.com", UserRole.CUSTOMER);
         ReservationResponse response = new ReservationResponse(
-                50L, "token-public-123", "key-public-123", 1L, "customer@mail.com", 1L,
+                50L, "token-private-123", "key-private-123", 1L, "customer@mail.com", 1L,
                 "Dune 2", "PVR", "Screen 1", ReservationStatus.HELD,
                 new BigDecimal("300.00"), Instant.now().plusSeconds(300),
                 Collections.emptyList(), Instant.now()
         );
-
-        when(reservationService.getReservationByToken("token-public-123"))
+        when(reservationService.getReservationByToken(eq("token-private-123"), any(Authentication.class)))
                 .thenReturn(response);
 
-        mockMvc.perform(get("/api/reservations/token/token-public-123"))
+        mockMvc.perform(get("/api/reservations/token/token-private-123")
+                        .header("Authorization", "Bearer " + ownerToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.reservationToken", is("token-public-123")));
+                .andExpect(jsonPath("$.data.reservationToken", is("token-private-123")));
     }
 }

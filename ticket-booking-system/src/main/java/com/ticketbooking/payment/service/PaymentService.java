@@ -7,7 +7,9 @@ import com.ticketbooking.booking.repository.BookingRepository;
 import com.ticketbooking.booking.service.BookingService;
 import com.ticketbooking.common.exception.InvalidStateException;
 import com.ticketbooking.common.exception.ResourceNotFoundException;
+import com.ticketbooking.common.metrics.BookingMetricsService;
 import com.ticketbooking.common.state.StateTransitionEnforcer;
+import com.ticketbooking.common.util.LogMaskingUtils;
 import com.ticketbooking.messaging.event.BookingConfirmed;
 import com.ticketbooking.messaging.event.PaymentFailed;
 import com.ticketbooking.messaging.outbox.OutboxService;
@@ -85,6 +87,9 @@ public class PaymentService {
 
     @Autowired(required = false)
     private OutboxService outboxService;
+
+    @Autowired(required = false)
+    private BookingMetricsService metricsService;
 
     /**
      * Internal exception thrown inside a confirmation transaction when Reservation expiry
@@ -1023,6 +1028,9 @@ public class PaymentService {
                         savedPayment.getTransactionReference()
                 ));
             }
+            if (metricsService != null) {
+                metricsService.recordBookingConfirmed();
+            }
         }
 
         log.info("Conditionally settled paymentId={} (txnRef={}): Booking {} CONFIRMED, Reservation {} CONFIRMED, {} seat(s) BOOKED",
@@ -1230,7 +1238,8 @@ public class PaymentService {
             ownerEmail = payment.getBooking().getUser().getEmail();
         }
         if (ownerEmail == null || !Objects.equals(ownerEmail, email)) {
-            log.warn("Access denied on payment {}: User {} is not owner", payment.getId(), email);
+            log.warn("Access denied on payment {}: principal {} is not owner",
+                    payment.getId(), LogMaskingUtils.maskEmail(email));
             throw new AccessDeniedException("You are not authorized to access this payment");
         }
     }
@@ -1250,6 +1259,9 @@ public class PaymentService {
     }
 
     private void enqueuePaymentFailedOutbox(Payment payment, String failureReason) {
+        if (metricsService != null) {
+            metricsService.recordPaymentFailure();
+        }
         if (outboxService != null && payment != null && payment.getBooking() != null) {
             outboxService.enqueue("BOOKING", PaymentFailed.of(
                     payment.getBooking().getId(),

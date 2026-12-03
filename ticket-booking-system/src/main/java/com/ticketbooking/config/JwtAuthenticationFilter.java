@@ -2,6 +2,7 @@ package com.ticketbooking.config;
 
 import com.ticketbooking.auth.service.CustomUserDetailsService;
 import com.ticketbooking.auth.service.JwtService;
+import com.ticketbooking.common.util.LogMaskingUtils;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -58,7 +59,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     );
                     authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                     SecurityContextHolder.getContext().setAuthentication(authToken);
-                    log.debug("Successfully authenticated user: {} with authorities: {}", userEmail, userDetails.getAuthorities());
+                    log.debug("Authenticated JWT principal {} with authorities {}",
+                            LogMaskingUtils.maskEmail(userEmail), userDetails.getAuthorities());
                 }
             }
         } catch (JwtException | IllegalArgumentException ex) {

@@ -132,11 +132,30 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(org.springframework.security.authentication.BadCredentialsException.class)
     public ResponseEntity<ApiError> handleBadCredentials(org.springframework.security.authentication.BadCredentialsException ex, HttpServletRequest request) {
-        log.warn("Authentication failed for URI {}: {}", request.getRequestURI(), ex.getMessage());
+        log.warn("Authentication failed for URI {}: invalid credentials", request.getRequestURI());
         ApiError apiError = ApiError.of(
                 HttpStatus.UNAUTHORIZED.value(),
                 "INVALID_CREDENTIALS",
                 "Invalid email or password",
+                request.getRequestURI()
+        );
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(apiError);
+    }
+
+    /**
+     * Handles all other Spring Security AuthenticationExceptions (e.g., disabled/locked account,
+     * invalid refresh token) consistently with HTTP 401 UNAUTHORIZED.
+     */
+    @ExceptionHandler(org.springframework.security.core.AuthenticationException.class)
+    public ResponseEntity<ApiError> handleAuthenticationException(
+            org.springframework.security.core.AuthenticationException ex,
+            HttpServletRequest request
+    ) {
+        log.warn("Authentication rejected for URI {}: {}", request.getRequestURI(), ex.getMessage());
+        ApiError apiError = ApiError.of(
+                HttpStatus.UNAUTHORIZED.value(),
+                "UNAUTHORIZED",
+                "Authentication failed: " + ex.getMessage(),
                 request.getRequestURI()
         );
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(apiError);
