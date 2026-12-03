@@ -10,6 +10,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -54,6 +55,25 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
         countQuery = "SELECT COUNT(b) FROM Booking b WHERE b.user.id = :userId"
     )
     Page<Booking> findByUserIdWithDetails(@Param("userId") Long userId, Pageable pageable);
+
+    /**
+     * Keyset (cursor) pagination ordered by (created_at, id) backed by idx_bookings_user_created_id,
+     * avoiding deep OFFSET/FETCH scan-and-discard overhead.
+     */
+    @Query("""
+        SELECT b FROM Booking b
+        WHERE b.user.id = :userId
+          AND (:lastCreatedAt IS NULL
+               OR (b.createdAt <= :lastCreatedAt
+                   AND (b.createdAt < :lastCreatedAt OR b.id < :lastId)))
+        ORDER BY b.createdAt DESC, b.id DESC
+    """)
+    List<Booking> findByUserIdKeyset(
+            @Param("userId") Long userId,
+            @Param("lastCreatedAt") Instant lastCreatedAt,
+            @Param("lastId") Long lastId,
+            Pageable pageable
+    );
 
     /**
      * Atomically transitions a Booking from PENDING_PAYMENT to CONFIRMED.

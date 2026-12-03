@@ -1,7 +1,9 @@
 package com.ticketbooking.show.repository;
 
+import com.ticketbooking.show.dto.ShowMovieSummaryDto;
 import com.ticketbooking.show.entity.Show;
 import com.ticketbooking.show.entity.ShowStatus;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -110,4 +112,35 @@ public interface ShowRepository extends JpaRepository<Show, Long> {
         WHERE s.id = :showId
     """)
     int incrementAvailableSeats(@Param("showId") Long showId, @Param("count") int count);
+
+    // =========================================================================
+    // Task 28: Fetch Strategy Comparison Methods (Lazy N+1 vs JOIN FETCH vs EntityGraph vs DTO)
+    // =========================================================================
+
+    @Query("SELECT s FROM Show s ORDER BY s.id ASC")
+    List<Show> findAllOrderedForLazyExperiment();
+
+    @Query("SELECT s FROM Show s JOIN FETCH s.movie ORDER BY s.id ASC")
+    List<Show> findAllWithMovieJoinFetch();
+
+    @EntityGraph(attributePaths = {"movie"})
+    @Query("SELECT s FROM Show s ORDER BY s.id ASC")
+    List<Show> findAllWithMovieEntityGraph();
+
+    @Query("""
+        SELECT new com.ticketbooking.show.dto.ShowMovieSummaryDto(
+            s.id,
+            s.showTime,
+            s.basePrice,
+            s.status,
+            m.id,
+            m.title,
+            m.language,
+            m.durationMinutes
+        )
+        FROM Show s
+        JOIN s.movie m
+        ORDER BY s.id ASC
+    """)
+    List<ShowMovieSummaryDto> findAllShowMovieSummaries();
 }
