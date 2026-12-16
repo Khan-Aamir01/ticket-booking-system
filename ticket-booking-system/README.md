@@ -28,9 +28,9 @@ A high-concurrency **Modular Monolith** ticket booking backend built with **Java
 - **Apache JMeter 5.6+** on `PATH` (for load tests)
 
 ### 1. Start Infrastructure (`docker compose up`)
-Run from the **workspace root** (`Ticket Booking System/`, whose `docker-compose.yml` starts both `ticket_booking_oracle` and `ticket_booking_kafka`):
+Run from the **repository root** (where `docker-compose.yml` starts both `ticket_booking_oracle` and `ticket_booking_kafka`):
 ```powershell
-cd "c:\Users\aamir\OneDrive\Desktop\Aamir\Ticket Booking System"
+cd <repo-root>
 docker compose up -d
 docker compose ps
 ```
@@ -39,7 +39,7 @@ docker compose ps
 ### 2. Run the Application
 Run from `ticket-booking-system/` (defaults to Spring profile `dev` on port `8080`, automatically applying Flyway migrations `V1`–`V25`):
 ```powershell
-cd "c:\Users\aamir\OneDrive\Desktop\Aamir\Ticket Booking System\ticket-booking-system"
+cd <repo-root>/ticket-booking-system
 .\mvnw.cmd spring-boot:run
 ```
 Verify health:
@@ -49,7 +49,7 @@ Invoke-RestMethod http://localhost:8080/actuator/health
 
 ### 2b. Run the React Client (Optional UI on `localhost:5173`)
 ```powershell
-cd "c:\Users\aamir\OneDrive\Desktop\Aamir\Ticket Booking System\ticket-booking-system\frontend"
+cd <repo-root>/ticket-booking-system/frontend
 npm install
 npm run dev
 ```

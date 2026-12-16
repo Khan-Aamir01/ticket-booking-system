@@ -163,7 +163,7 @@ Predicate Information (identified by operation id):
 
 Run all commands from the Maven project root:
 ```powershell
-cd "c:\Users\aamir\OneDrive\Desktop\Aamir\Ticket Booking System\ticket-booking-system"
+cd <repo-root>/ticket-booking-system
 ```
 
 ### 5.1 Start Infrastructure & Seed Database
