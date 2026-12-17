@@ -43,19 +43,32 @@ High-contention ticket booking creates classic race conditions: two or more user
 ## 2. Measured Results & Comparison Matrix
 
 ### 2.1 Measured Concurrency Correctness (`SeatReservationConcurrencyIntegrationTest`, Task 17)
-Verified against a live Oracle 23c Free container (`ExecutorService` + `CountDownLatch` start-gate barrier):
+Verified against a live Oracle container (`ExecutorService` + `CountDownLatch` start-gate barrier). Scenarios 1 and 2 submit 100 customer tasks to a 30-thread pool, scenario 3 submits 50 customer tasks to a 25-thread pool, and scenarios 4 and 5 use 2 threads, so at most 30 customers (25 in scenario 3) are in flight simultaneously:
 
 | Scenario | Strategy A (`JVM_REENTRANT_LOCK`) | Strategy B (`PESSIMISTIC_WRITE`) | Strategy C (`CONDITIONAL_UPDATE`) | Verified DB Invariant |
 | :--- | :--- | :--- | :--- | :--- |
-| **1 Seat / 100 Threads** | `1` success, `99` conflicts | `1` success, `99` conflicts | `1` success, `99` conflicts | `COUNT(*) = 1` in `reservation_seats` |
-| **5 Seats / 100 Threads** | `5` successes, `95` conflicts | `5` successes, `95` conflicts | `5` successes, `95` conflicts | `COUNT(DISTINCT show_seat_id) = 5` |
-| **10 Seats / 50 Overlapping Pairs** | `<= 5` wins, `0` partial holds | `<= 5` wins, `0` partial holds | `<= 5` wins, `0` partial holds | `GROUP BY show_seat_id HAVING COUNT(*) > 1` -> `0` rows |
-| **Deadlock Prevention** | Single-show mutex | Ascending `showSeatId` sort prevents `ORA-00060` | Single-statement sorted `UPDATE` | `0` deadlocks with sorted IDs (`ORA-00060` confirmed when unsorted) |
+| **1 Seat / 100 Requests (30-thread pool)** | `1` success, `99` conflicts | `1` success, `99` conflicts | `1` success, `99` conflicts | `COUNT(*) = 1` in `reservation_seats` |
+| **5 Seats / 100 Requests (30-thread pool)** | `5` successes, `95` conflicts | `5` successes, `95` conflicts | `5` successes, `95` conflicts | `COUNT(DISTINCT show_seat_id) = 5` |
+| **10 Seats / 50 Overlapping Pairs (25-thread pool)** | `<= 5` wins, `0` partial holds | `<= 5` wins, `0` partial holds | `<= 5` wins, `0` partial holds | `GROUP BY show_seat_id HAVING COUNT(*) > 1` -> `0` rows |
+| **Deadlock Prevention (2 threads)** | Single-show mutex | Ascending `showSeatId` sort prevents `ORA-00060` | Single-statement sorted `UPDATE` | `0` deadlocks with sorted IDs (`ORA-00060` confirmed when unsorted) |
 
-### 2.2 Measured Strategy C Under Load (Task 31 Baseline JMeter Sweep)
-With Strategy C (`CONDITIONAL_UPDATE`) active across increasing concurrent user profiles (`reset_and_seed.sql`, `5,000` show seats):
+### 2.2 Measured Strategy C Under Load (Task 31 Baseline & Task 32 Hikari Sweep)
+Environment: one local PC (6-core CPU, 8 GB RAM) running Docker (Oracle AI Database 26ai Free) and Spring Boot (`CONDITIONAL_UPDATE` active, `5,000` seeded `show_seats`).
 
-| Concurrent Users | `POST /api/reservations` Total | `201 Created` | Expected `409 Conflict` | Avg (ms) | p95 (ms) | p99 (ms) | `5xx` Errors |
+#### End-to-End 6-Step Funnel Baseline (`hikari.maximum-pool-size=10`, Measured `2026-12-04`)
+*(Workload: `GET /api/movies` -> `GET /api/shows` -> `GET /api/shows/{id}/seats` -> `POST /api/reservations` -> `POST /api/bookings` -> `POST /api/payments/initiate`.)*
+
+| Profile | Samples | Throughput (RPS) | Avg (ms) | p50 (ms) | p95 (ms) | p99 (ms) | 409 Conflicts (Expected) | 5xx / Net Errors |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **10 users (`60s`)** | 3,481 | 58.28 | 162.1 | 82 | 599 | 745 | 1 (0.03%) | 0 (0.00%) |
+| **50 users (`60s`)** | 3,804 | 63.60 | 724.5 | 741 | 1,316 | 1,603 | 13 (0.34%) | 0 (0.00%) |
+| **100 users (`60s`)** | 3,963 | 66.17 | 1,338.5 | 1,239 | 2,546 | 2,954 | 40 (1.01%) | 0 (0.00%) |
+| **250 users (`60s`)** | 4,025 | 67.16 | 3,203.7 | 2,833 | 6,277 | 7,319 | 66 (1.64%) | 0 (0.00%) |
+| **500 users (`60s`)** | 3,879 | 64.67 | 6,196.8 | 5,965 | 11,861 | 14,676 | 103 (2.66%) | 13 (0.34%) |
+| **Spike 10 -> 500 (`120s`)** | 6,478 | 54.12 | 2,495.2 | 138 | 14,753 | 15,014 | 10 (0.15%) | 300 (4.63%) |
+
+#### Reservation Endpoint (`POST /api/reservations`) Breakdown from Same Runs
+| Concurrent Users | Total | `201 Created` | Expected `409 Conflict` | Avg (ms) | p95 (ms) | p99 (ms) | `5xx` Errors |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | **10 users** | 577 | 576 | 1 (0.17%) | 69.7 | 122 | 1,204 | 0 |
 | **50 users** | 636 | 623 | 13 (2.04%) | 949.5 | 1,456 | 1,823 | 0 |
@@ -63,15 +76,24 @@ With Strategy C (`CONDITIONAL_UPDATE`) active across increasing concurrent user 
 | **250 users** | 684 | 618 | 66 (9.65%) | 4,811.6 | 6,690 | 8,385 | 0 |
 | **500 users** | 656 | 544 | 103 (15.70%) | 8,440.7 | 14,578 | 15,005 | 9 |
 
-*(Direct side-by-side JMeter throughput comparison between Strategy A, B, and C under identical `100`-user load has not yet been executed: run JMeter with `--reservation.strategy=JVM_REENTRANT_LOCK`, `PESSIMISTIC_WRITE`, and `CONDITIONAL_UPDATE` to populate `<MEASURE>` values below.)*
+#### Strategy C Under HikariCP Pool Size Sweep (`100` concurrent threads, `60s`)
+| Pool Size | Throughput (RPS) | Avg (ms) | p50 (ms) | p95 (ms) | p99 (ms) | Avg Pool Acquire (ms) | Oracle DB CPU (s) | 409 Conflicts | 5xx Errors |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 | 52.2 | 1,781.3 | 1,495 | 3,598 | 3,983 | 853.13 | 54.94 | 24 | 0 |
+| **10** | **61.6** | **1,497.0** | **1,328** | **3,051** | 4,036 | 677.98 | 83.03 | 26 | 0 |
+| 20 | 52.4 | 1,773.1 | 1,697 | 3,376 | 4,422 | 708.80 | 97.54 | 21 | 0 |
+| 50 | 36.0 | 2,604.7 | 2,054 | 6,688 | 8,081 | 644.72 | 97.40 | 15 | 0 |
+
+- Throughput plateaus around 58–67 req/s across 10–500 users while latency grows from 162.1 ms to 6,196.8 ms, and pool size **10** outperformed **50** (`61.6 RPS` / `3,051 ms p95` vs `36.0 RPS` / `6,688 ms p95`, a 42% throughput drop). `Avg Pool Acquire` stayed `645–853 ms` across all pool sizes, showing the bottleneck sits behind the pool (database/machine) rather than pool starvation.
+- *(Direct side-by-side JMeter throughput comparison between Strategy A, B, and C under identical `100`-user load has not yet been executed: run JMeter with `--reservation.strategy=JVM_REENTRANT_LOCK`, `PESSIMISTIC_WRITE`, and `CONDITIONAL_UPDATE` to populate `<MEASURE>` values below.)*
 
 | Evaluation Dimension | Strategy A: JVM Lock | Strategy B: Pessimistic Lock | Strategy C: Atomic Conditional UPDATE |
 | :--- | :--- | :--- | :--- |
 | **Multi-Node Cluster Safety** | **Unsafe** (single JVM only) | **Safe** (DB-enforced) | **Safe** (DB-enforced) |
 | **Lock Granularity** | Coarse (entire `showId`) | Fine (`show_seat_id` row) | Fine (`show_seat_id` row, write-only) |
 | **Round Trips per Attempt** | `SELECT` + `UPDATE`s + `INSERT` | `SELECT FOR UPDATE` + `UPDATE`s + `INSERT` | `INSERT reservation` + **1 `UPDATE`** + `INSERT seats` |
-| **Throughput (`100` JMeter threads)** | `<MEASURE>` | `<MEASURE>` | `66.17 RPS` (overall flow baseline, `run_100_users.csv`) |
-| **Reservation `p95` (`100` JMeter threads)** | `<MEASURE>` | `<MEASURE>` | `2,775 ms` (baseline default pool `10`) |
+| **Throughput (`100` JMeter threads, pool 10)** | `<MEASURE>` | `<MEASURE>` | `66.17 RPS` baseline (`61.6 RPS` in Hikari pool sweep) |
+| **Overall / Reservation `p95` (`100` threads)** | `<MEASURE>` | `<MEASURE>` | `2,546 ms` overall / `2,775 ms` reservation (`3,051 ms` in pool sweep) |
 
 ---
 

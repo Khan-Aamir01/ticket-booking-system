@@ -1,0 +1,2 @@
+"PoolSize","MaxActive","MinIdle","MaxPending","AvgAcqMs","MaxAcqMs","DbCpuSec","OracleCpuPct","OracleMemMB","AppCpuSec","AppMemMB","MaxKafkaLag","AvgLatencyMs","P50LatencyMs","P95LatencyMs","P99LatencyMs","RPS","Conflicts409","Errors5xx","ErrorRate5xxPct"
+"10","0","0","0","677.98","2942.95","83.03","0","0","0.05","0","0","1497","1328","3051","4036","61.6","26","0","0"
